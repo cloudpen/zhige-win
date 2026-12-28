@@ -1,0 +1,23 @@
+{
+  "name": "zhige-win",
+  "productName": "ZhigeWin",
+  "version": "2.6.1",
+  "description": "枝格 Windows 版 —— 画布式树状文件管理器（ Electron 移植自 macOS 原版，已对齐 v2.6.1）",
+  "main": "main.js",
+  "author": "ZhigeWin",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "shot": "electron . --screenshot",
+    "selftest": "electron . --selftest",
+    "icon": "electron tools/make-icon.js",
+    "pack": "node tools/pack.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^38.2.0"
+  }
+}

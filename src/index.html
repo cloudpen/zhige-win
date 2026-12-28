@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: file:; media-src 'self' file: blob:; frame-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+  <title>枝格</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="style-classic">
+  <div id="app">
+    <header id="titlebar">
+      <button id="app-menu-btn" class="tb-btn" title="应用菜单"></button>
+      <div id="ws-title" title="双击重命名工作区"><span id="ws-name"></span></div>
+      <div id="drag-space"></div>
+      <div id="win-controls">
+        <button id="win-min" class="win-btn" title="最小化"></button>
+        <button id="win-max" class="win-btn" title="最大化"></button>
+        <button id="win-close" class="win-btn close" title="关闭"></button>
+      </div>
+    </header>
+    <div id="body">
+      <aside id="sidebar"></aside>
+      <section id="main">
+        <div id="toolbar">
+          <div class="tb-group" id="tb-left"></div>
+          <div class="tb-spacer"></div>
+          <div class="tb-group" id="tb-right"></div>
+        </div>
+        <div id="stage">
+          <div id="canvas">
+            <div id="world">
+              <svg id="wires"></svg>
+              <div id="cards"></div>
+              <div id="minis"></div>
+            </div>
+            <div id="rubber"></div>
+            <div id="empty-state">
+              <div class="empty-art" id="empty-art"></div>
+              <div class="empty-title">把文件夹摊在画布上</div>
+              <div class="empty-sub">从侧栏选择一个位置，或打开一个文件夹；<br>每展开一个子目录，画布上就会多出一张卡片，由同色导线相连。</div>
+              <div class="empty-actions">
+                <button class="btn primary" id="empty-open">打开文件夹…</button>
+                <button class="btn" id="empty-home">从主目录开始</button>
+              </div>
+              <div class="empty-keys"><span>Ctrl</span>+<span>O</span> 打开文件夹 · <span>Ctrl</span>+<span>Shift</span>+<span>P</span> 命令面板 · <span>F1</span> 快捷键一览</div>
+            </div>
+            <div id="minimap-wrap" title="小地图：点击或拖动定位视口"><canvas id="minimap" width="200" height="128"></canvas></div>
+            <div id="trash-capsule" class="trash-capsule" title="拖到这里移到废纸篓"></div>
+            <div id="staging-capsule" class="staging-capsule"></div>
+            <div id="drop-capsule" class="drop-capsule"></div>
+          </div>
+          <div id="max-layer"></div>
+          <div id="toast-wrap"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <div id="overlay-root"></div>
+
+  <script src="util.js"></script>
+  <script src="theme.js"></script>
+  <script src="ops.js"></script>
+  <script src="cards.js"></script>
+  <script src="canvas.js"></script>
+  <script src="dialogs.js"></script>
+  <script src="search.js"></script>
+  <script src="app.js"></script>
+  <script src="v26.js"></script>
+  <script src="selftest.js"></script>
+</body>
+</html>

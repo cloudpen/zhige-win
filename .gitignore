@@ -1,0 +1,13 @@
+# Windows / Electron
+node_modules/
+dist/
+
+# 截图/自测模式生成的临时配置
+*.log
+.DS_Store
+Thumbs.db
+
+# 打包与安装产物
+*.exe
+*.msi
+*.zip

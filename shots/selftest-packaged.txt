@@ -1,0 +1,88 @@
+自测完成：87/87 通过
+PASS  打开文件夹生成根卡片
+PASS  读取目录条目  — 条目 4
+PASS  展开子目录生成子卡片并连线  — child.x=568
+PASS  导线已绘制
+PASS  父卡片行高亮 opened
+PASS  逐层展开：第 1 层子卡在根卡右侧、同级依次向下不重叠  — sub=(568,203,h=163) third=(568,40,h=135)
+PASS  逐层展开：第 2 层孙卡排在第 1 层右侧的新一列  — deep=(1096,203)
+PASS  开合动画结束后卡片停在各自排布点  — translate(40px, 40px) | translate(568px, 203px) | translate(568px, 40px) | translate(1096px, 203px)
+PASS  动画结束后无残留覆盖：计算样式=排布结果  — zhige-win-selftest:247px/247px@40,40 sub:163px/163px@568,203 third:135px/135px@568,40 deep:116px/116px@1096,203
+PASS  引导线起点落在父卡片中被展开的目录行中心（一一对应）  — sub 线=179.7 行=179.7；third 线=151.7 行=151.7
+PASS  子卡片按父卡片中的行顺序自上而下排列  — 行序 sub=1 third=0；子卡 y: sub=203 third=40；根卡条目=third,sub,c.md,b.txt,a.txt
+PASS  同一父卡的多条引导线起点、终点同序，互不交叉  — y1=151.7,179.7 y2=58.0,221.0
+PASS  父卡改排序后：子卡顺序随之重排且导线重新对准行  — asc=sub,third
+PASS  手动摆放后打开子卡：自动回到树状排布并独占新列  — inner=(1096,40) mode=treeRight
+PASS  新建文件夹
+PASS  撤销新建
+PASS  重做新建
+PASS  重命名 a.txt → aa.txt
+PASS  撤销重命名
+PASS  复制到子目录
+PASS  撤销复制
+PASS  移动 b.txt 到 sub
+PASS  撤销移动  — b=true moved=false undo= redo=移动 1 项
+PASS  压缩为 ZIP  — C:\Users\ntzyl\AppData\Local\Temp\zhige-win-selftest\c.zip
+PASS  解压到同名文件夹
+PASS  撤销解压
+PASS  撤销压缩
+PASS  移到回收站（文件消失）
+PASS  回收站记录存在
+PASS  撤销回收站（文件还原）
+PASS  批量重命名
+PASS  撤销批量重命名
+PASS  排布 treeDown
+PASS  排布 radial
+PASS  排布 manual
+PASS  排布 treeRight
+PASS  最小化卡片生成图标  — mini=true wires=1
+PASS  恢复最小化卡片
+PASS  最大化卡片进入遮罩层
+PASS  恢复最大化卡片
+PASS  关闭父卡片同时关闭子卡片
+PASS  恢复快照还原卡片
+PASS  内容检索命中 a.txt 与 sub\d.txt  — hits=a.txt,d.txt
+PASS  kind:image 过滤无图片时返回 0
+PASS  快速查看文本预览
+PASS  外观样式切换不报错
+PASS  题诗与原版 v2.6.1 一致（四言）
+PASS  版本号对齐原版 2.6.1  — ver=2.6.1
+PASS  卡片配色「宣纸」可用  — canvas-bg=rgb(241, 237, 230)
+PASS  行内重命名：出现输入框且只选中主名  — sel=0-6
+PASS  行内重命名：回车提交并落盘  — C:\Users\ntzyl\AppData\Local\Temp\zhige-win-selftest\inline-renamed.txt
+PASS  新建 Word 模板生成空白 docx（内置模板）  — name=Word 文档.docx size=1585
+PASS  命名规则 $date/$name/$seq 解析  — 20261227-笔记-2
+PASS  默认模板共 10 种（含 txt/md/rtf/csv/json/docx/xlsx/pptx/html/sh）
+PASS  重名自动避让生成唯一文件名
+PASS  新建文件夹走行内重命名  — C:\Users\ntzyl\AppData\Local\Temp\zhige-win-selftest\新目录A
+PASS  轻量文件标记 ●待处理 / ✓已完成
+PASS  第三次单击清除标记
+PASS  隐藏文件开关（Ctrl+.）：显示后多出隐藏项、再关恢复  — 9→10→9
+PASS  缩略图视图：行高 70 且渲染缩略图框  — h=70
+PASS  压缩包在卡片中展开（隐藏缓存、node.archivePath、自动去壳）  — path=C:\Users\ntzyl\AppData\Local\Temp\zhige-win-shot-profile\archive-cache\b24af8da7d70f8ee1b98982ffa264fbbee1f6299 entries=mark.txt
+PASS  待放置胶囊出现并显示条目
+PASS  「全部放置」移动文件；撤销后文件回原位并恢复回待放置  — toSub=true afterPlace=0 staging=1
+PASS  新建选集卡片并加入条目（仅引用）
+PASS  选集选中条目时高亮来源卡与来源行（平时不画线）
+PASS  右键「显示来源关系」才画细浅虚线
+PASS  从选集移除只删引用、不动原文件（可撤销）
+PASS  撤销移除后引用条目回来
+PASS  rename/move 后选集引用路径随迁移  — C:\Users\ntzyl\AppData\Local\Temp\zhige-win-selftest\stage2.txt
+PASS  关闭选集卡不删除原文件
+PASS  右键条目出现「加入选集 ▸」且悬停展开子菜单  — menus=2 addRow=true
+PASS  子菜单点选集名 → 条目加入该选集并显示在卡片中  — sub=菜单选集0|新建选集… n=1
+PASS  打开指定路径：~ 展开为主目录
+PASS  打开指定路径：目录补全命中 sub  — n=1
+PASS  手动排布新卡：最右卡 +40pt 且不与现有卡重叠  — {"x":1064,"y":60}
+PASS  新卡完整可见：仅平移即整卡落在视口内  — sx=845 sy=476 vw=1220 vh=820
+PASS  拖拽落点安全：系统目录被识别（需确认），普通目录不触发
+PASS  点击标题栏便签按钮即弹出便签浮窗并聚焦输入框
+PASS  便签输入即自动保存，并在卡片底部显示便签条  — note={"text":"自测便签：记得周五前归档","colorHex":""}
+PASS  点「完成」收起浮窗且便签保留
+PASS  点底部便签条可重新编辑；清除便签后条目删除、便签条隐藏  — reopen=true bar=none
+PASS  检索窗口「固定为卡片」把检索结果作为独立卡片放到画布上  — n=1 pinned=true open=false
+PASS  鼠标在卡片内（行/标题栏）滚轮：卡片内容上下滚动，画布不平移  — can=true s1=60 s2=120 panY=446
+PASS  向上滚轮：卡片内容回滚  — s2=120 s3=60
+PASS  滚到卡片内容顶部后继续滚轮：仍不穿透平移画布  — panY=446
+PASS  Ctrl+滚轮在卡片上仍缩放画布  — z0=0.7605820105820106 z1=0.8372175420589124
+PASS  清理测试目录
