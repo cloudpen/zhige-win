@@ -135,6 +135,23 @@
     // 行交互
     const rowsWrap = el.querySelector('.rows');
     rowsWrap.addEventListener('click', (e) => {
+      // v2.6.3 行首复选框：点击勾选 / 取消勾选，可连续勾选多项；勾选项移开焦点后仍保留
+      const ck = e.target.closest('.rcheck');
+      if (ck && !node()?.isSearchCard) {
+        e.stopPropagation();
+        const row = ck.closest('.row'); if (!row) return;
+        const d = Z.getData(id), p = row.dataset.path;
+        if (e.shiftKey && d.anchor) {
+          const list = Z.Card.displayEntries(node()).map((x) => x.path), a = list.indexOf(d.anchor), b = list.indexOf(p);
+          if (a >= 0 && b >= 0) { const [lo, hi] = a < b ? [a, b] : [b, a]; for (let i = lo; i <= hi; i++) d.selected.add(list[i]); }
+        } else if (d.selected.has(p)) d.selected.delete(p);
+        else d.selected.add(p);
+        d.anchor = p;
+        Z.Card.refreshRowStates(id);
+        Z.updateFocus && Z.updateFocus();
+        if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
+        return;
+      }
       // 行首轻量标记：单击 ● 在「待处理 / 已完成」间切换（不写系统标签）
       const mk = e.target.closest('.fmark');
       if (mk && !node()?.isCollection) {
@@ -223,9 +240,10 @@
     const elCount = el.querySelector('.head-count');
     elCount.textContent = d.loading ? '…' : String(total);
     elCount.style.display = total || d.loading ? '' : 'none';
-    const note = Z.getNote ? Z.getNote(node.path) : { text: '', colorHex: '' };
+    const note = Z.getNote ? Z.getNote(Z.noteKey(node)) : { text: '', colorHex: '' };
     const hbNote = el.querySelector('.hb-note');
-    hbNote.style.display = (node.isCollection || node.isSearchCard || node.archivePath) ? 'none' : '';
+    // v2.6.3：选集卡也支持便签（键为 collection:<id>），与 macOS 原版一致
+    hbNote.style.display = (node.isSearchCard || node.archivePath) ? 'none' : '';
     hbNote.classList.toggle('active', !!(note.text || note.colorHex));
     hbNote.title = note.text || note.colorHex ? '便签：' + (note.text || '').slice(0, 60) : '便签';
     const hbThumb = el.querySelector('.hb-thumb');
@@ -257,13 +275,15 @@
 
   Z.Card.renderNote = (node) => {
     const el = els.get(node.id); if (!el) return;
-    const note = Z.getNote ? Z.getNote(node.path) : { text: '', colorHex: '' };
+    const note = Z.getNote ? Z.getNote(Z.noteKey(node)) : { text: '', colorHex: '' };
     const bar = el.querySelector('.card-note');
-    if (node.isSearchCard || node.isCollection || (!note.text && !note.colorHex)) { bar.style.display = 'none'; return; }
+    if (node.isSearchCard || (!note.text && !note.colorHex)) { bar.style.display = 'none'; return; }
     bar.style.display = 'flex';
     bar.querySelector('.note-dot').style.background = note.colorHex || Z.branchColor(node);
     bar.querySelector('.note-text').textContent = note.text || '（仅标记色）';
   };
+  /** v2.6.3 行首复选框：设置 → 通用「显示复选框以便多选」开启时出现 */
+  Z.Card.checkHtml = (p, checked) => `<span class="rcheck${checked ? ' on' : ''}" role="checkbox" aria-checked="${checked ? 'true' : 'false'}" title="勾选 / 取消勾选（可多选）">${checked ? Z.icon('check', 10, 2.4) : ''}</span>`;
 
   /* ---------- 缩略图缓存（复刻 ThumbnailCache.swift：按 路径|尺寸|mtime 去重缓存） ---------- */
   Z.ThumbCache = { map: new Map(), failed: new Set(), pending: new Map() };
@@ -324,25 +344,28 @@
     }
     const frag = document.createDocumentFragment();
     const marks = Z.ws().fileMarks || {};
+    const chkOn = !!(Z.checkboxEnabled && Z.checkboxEnabled());
     for (const e of list) {
       const row = document.createElement('div');
       const ch = opened.get(e.path.toLowerCase());
-      row.className = 'row' + (e.isSearch ? ' search-row' : '') + (e.hidden ? ' hidden-file' : '') + (e.isCollectionItem ? ' col-item' : '') + (e.missing ? ' missing' : '');
+      row.className = 'row' + (e.isSearch ? ' search-row' + (chkOn ? ' has-check' : '') : '') + (e.hidden ? ' hidden-file' : '') + (e.isCollectionItem ? ' col-item' : '') + (e.missing ? ' missing' : '');
       row.dataset.path = e.path;
       if (ch) { row.classList.add('opened'); applyBranchVars(row, Z.branchColor(ch), alphaOf()); }
       if (d.selected.has(e.path)) row.classList.add('sel');
+      if (chkOn && d.anchor === e.path) row.classList.add('check-focus');
+      const ck = chkOn ? Z.Card.checkHtml(e.path, d.selected.has(e.path)) : '';
       if (e.isCollectionItem) {
         row.title = e.path + (e.missing ? '（原位置已失效）' : '');
-        row.innerHTML = `${Z.Card.thumbHtml(e)}<div class="col-main"><div class="ci-name">${Z.esc(e.name)}${e.missing ? ' <span class="ci-missing">失效路径</span>' : ''}</div><div class="ci-path">${Z.esc(Z.dirName(e.path))}</div></div><span class="rsize" style="width:${sw}px">${e.isDir ? '—' : (e.missing ? '' : Z.fmtSize(e.size))}</span>`;
+        row.innerHTML = `${ck}${Z.Card.thumbHtml(e)}<div class="col-main"><div class="ci-name">${Z.esc(e.name)}${e.missing ? ' <span class="ci-missing">失效路径</span>' : ''}</div><div class="ci-path">${Z.esc(Z.dirName(e.path))}</div></div><span class="rsize" style="width:${sw}px">${e.isDir ? '—' : (e.missing ? '' : Z.fmtSize(e.size))}</span>`;
       } else if (e.isSearch) {
-        row.innerHTML = `<div class="sr-top">${Z.fileIcon(e.name, e.isDir, false)}<span class="rname">${Z.esc(e.name)}${e.matchedInContent ? ' <span class="sr-badge">内容命中</span>' : ''}</span><span class="rsize" style="width:${sw}px">${e.isDir ? '—' : Z.fmtSize(e.size)}</span></div><div class="sr-path">${Z.esc(e.path)}</div>`;
+        row.innerHTML = `${ck}<div class="sr-top">${Z.fileIcon(e.name, e.isDir, false)}<span class="rname">${Z.esc(e.name)}${e.matchedInContent ? ' <span class="sr-badge">内容命中</span>' : ''}</span><span class="rsize" style="width:${sw}px">${e.isDir ? '—' : Z.fmtSize(e.size)}</span></div><div class="sr-path">${Z.esc(e.path)}</div>`;
       } else if (node.thumbnailMode) {
         row.title = e.name;
-        row.innerHTML = `${Z.Card.thumbHtml(e)}<div class="col-main"><div class="rname">${Z.esc(e.name)}</div><div class="th-sub"><span>${e.isDir ? '文件夹' : Z.fmtSize(e.size)}</span><span>${Z.fmtTime(e.mtime)}</span></div></div>`;
+        row.innerHTML = `${ck}${Z.Card.thumbHtml(e)}<div class="col-main"><div class="rname">${Z.esc(e.name)}</div><div class="th-sub"><span>${e.isDir ? '文件夹' : Z.fmtSize(e.size)}</span><span>${Z.fmtTime(e.mtime)}</span></div></div>`;
       } else {
         row.title = e.name;
         const m = marks[e.path];
-        row.innerHTML = `<span class="fmark ${m || ''}" title="${m === 'todo' ? '待处理（单击切换）' : m === 'done' ? '已完成（单击切换）' : '单击标记为待处理'}">${m === 'todo' ? Z.icon('markTodo', 12) : m === 'done' ? Z.icon('markDone', 12) : ''}</span>${Z.fileIcon(e.name, e.isDir, !!ch)}<span class="rname">${Z.esc(e.name)}</span><span class="rsize" style="width:${sw}px">${e.isDir ? '—' : Z.fmtSize(e.size)}</span><span class="rdate" style="width:${dw}px">${Z.fmtTime(e.mtime)}</span>`;
+        row.innerHTML = `${ck}<span class="fmark ${m || ''}" title="${m === 'todo' ? '待处理（单击切换）' : m === 'done' ? '已完成（单击切换）' : '单击标记为待处理'}">${m === 'todo' ? Z.icon('markTodo', 12) : m === 'done' ? Z.icon('markDone', 12) : ''}</span>${Z.fileIcon(e.name, e.isDir, !!ch)}<span class="rname">${Z.esc(e.name)}</span><span class="rsize" style="width:${sw}px">${e.isDir ? '—' : Z.fmtSize(e.size)}</span><span class="rdate" style="width:${dw}px">${Z.fmtTime(e.mtime)}</span>`;
       }
       frag.appendChild(row);
     }
@@ -357,7 +380,14 @@
   Z.Card.refreshRowStates = (nodeId) => {
     const el = els.get(nodeId); if (!el) return;
     const d = Z.getData(nodeId);
-    el.querySelectorAll('.row').forEach((row) => row.classList.toggle('sel', d.selected.has(row.dataset.path)));
+    el.querySelectorAll('.row').forEach((row) => {
+      const p = row.dataset.path;
+      const on = d.selected.has(p);
+      row.classList.toggle('sel', on);
+      row.classList.toggle('check-focus', !!d.anchor && d.anchor === p);
+      const ck = row.querySelector('.rcheck');
+      if (ck) { ck.classList.toggle('on', on); ck.setAttribute('aria-checked', on ? 'true' : 'false'); ck.innerHTML = on ? Z.icon('check', 10, 2.4) : ''; }
+    });
   };
 
   /** 重新计算“已展开目录”的行高亮（子卡增删、颜色或位置变化后调用） */
@@ -468,8 +498,8 @@
     Z.Card.refreshOpenedStates();
     Z.Canvas.relayout();
     Z.save(); Z.refreshSidebar && Z.refreshSidebar();
-    Z.Canvas.revealNodeIfOutside(node.id, { full: true });
-    Z.Canvas.animateOpen(node.id, pNode);
+    // v2.6.3：先原地展开，完全展开后再平移画布带入视野（纯平移校正，不缩放、不改变布局坐标）
+    Z.Canvas.animateOpen(node.id, pNode, 300, () => { if (Z.node(node.id)) Z.Canvas.revealNodeIfOutside(node.id, { full: true }); });
     return node;
   };
 
@@ -491,9 +521,8 @@
     Z.Canvas.relayout();
     Z.save();
     Z.refreshSidebar && Z.refreshSidebar();
-    // v2.4+ 新卡完整可见：纯平移校正（不缩放、不改变布局坐标）
-    if (opts.reveal !== false) Z.Canvas.revealNodeIfOutside(node.id, { full: true });
-    Z.Canvas.animateOpen(node.id, parent);
+    // v2.6.3：先原地展开，完全展开后再平移画布带入视野（纯平移校正，不缩放、不改变布局坐标）
+    Z.Canvas.animateOpen(node.id, parent, 300, () => { if (opts.reveal !== false && Z.node(node.id)) Z.Canvas.revealNodeIfOutside(node.id, { full: true }); });
     return node;
   };
 
@@ -532,6 +561,10 @@
   Z.closeCard = (id) => {
     const node = Z.node(id); if (!node) return;
     if (Z.state.maximized === id) Z.Canvas.restoreMaximized(false);
+    // v2.6.3：关闭前先留一枚幽灵克隆，原地收起（真实卡片即时移除，收起的全部动画结束后再把画布平移回正）
+    const el = els.get(id);
+    const ghost = el && el.isConnected && el.style.display !== 'none' && Z.Canvas && Z.Canvas.makeGhost ? Z.Canvas.makeGhost(el) : null;
+    const parentNode = node.parentID ? Z.node(node.parentID) : null;
     // 同时关闭其所有后代卡片
     const toRemove = new Set([id]);
     let grew = true;
@@ -541,5 +574,17 @@
     Z.Canvas.relayout();
     Z.Card.refreshOpenedStates();
     Z.save(); Z.refreshSidebar && Z.refreshSidebar(); Z.updateEmpty && Z.updateEmpty();
+    const afterClose = () => {
+      // 全部动画结束后：若父卡或剩余卡片被移出视野，再平移画布回正（纯平移，不改缩放）
+      if (Z.state.maximized) return;
+      if (parentNode && Z.node(parentNode.id) && !parentNode.minimized) Z.Canvas.revealNodeIfOutside(parentNode.id, { full: false });
+      else if (Z.Canvas && Z.Canvas.revealNodeIfOutside && Z.ws().nodes.length) { const first = Z.ws().nodes.find((n) => !n.minimized); if (first) Z.Canvas.revealNodeIfOutside(first.id, { full: false }); }
+      if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
+    };
+    if (ghost) {
+      const r = { left: parseFloat(ghost.style.left) || 0, top: parseFloat(ghost.style.top) || 0, width: ghost.offsetWidth || 1, height: ghost.offsetHeight || 1 };
+      // 原地收起：以卡片左缘中点为锚点缩拢淡出
+      Z.Canvas.animateGhost(ghost, { left: r.left + r.width * 0.12, top: r.top + r.height * 0.42, width: r.width * 0.76, height: r.height * 0.16 }, { duration: 220, endOpacity: 0, onDone: afterClose });
+    } else { setTimeout(afterClose, 0); }
   };
 })();

@@ -71,7 +71,7 @@
   };
 
   /* ============================================================ 侧栏 ============================================================ */
-  const FLAG_DEFAULTS = { workspaces: true, folderViews: true, collections: true, favorites: true, locations: true, recents: true, favHome: true, favDesktop: true, favDocuments: true, favDownloads: true, favPictures: true, favMusic: true, favMovies: true, customFavorites: true, locDrives: true, locTrash: true };
+  const FLAG_DEFAULTS = { workspaces: true, folderViews: true, collections: true, cardNotes: true, favorites: true, locations: true, recents: true, favHome: true, favDesktop: true, favDocuments: true, favDownloads: true, favPictures: true, favMusic: true, favMovies: true, customFavorites: true, locDrives: true, locTrash: true };
   Z.flag = (key) => { const f = st.collection.sidebarItems?.flags || {}; return f[key] === undefined ? (FLAG_DEFAULTS[key] ?? true) : !!f[key]; };
   Z.setFlag = (key, val) => { st.collection.sidebarItems = st.collection.sidebarItems || { flags: {} }; st.collection.sidebarItems.flags[key] = !!val; Z.save(); Z.refreshSidebar(); };
 
@@ -131,6 +131,13 @@
       h += head('最近打开');
       for (const p of w.recents.slice(0, 6)) h += item({ action: 'open', path: p, label: Z.baseName(p) || p, title: p, icon: `<span class="sb-ic">${iconColor('refresh', '#7d8794', 15)}</span>` });
     }
+    // v2.6.3：「标签」分区中的「卡片便签」入口（带数量角标），点击打开 / 收起便签抽屉
+    if (Z.flag('cardNotes')) {
+      const noteCount = Object.keys(w.cardNotes || {}).length;
+      const drawerOpen = !!(Z.NotesDrawer && Z.NotesDrawer.open);
+      h += head('标签');
+      h += item({ action: 'notes', active: drawerOpen, label: '卡片便签', title: '卡片便签抽屉：汇总当前工作区全部便签，可搜索、编辑与定位卡片', meta: noteCount ? String(noteCount) : '', icon: `<span class="sb-ic">${iconColor('note', drawerOpen ? '#4587d1' : '#7d8794', 15)}</span>` });
+    }
     sb.innerHTML = h;
 
     sb.querySelectorAll('.sb-item').forEach((el) => {
@@ -160,6 +167,7 @@
       else if (act === 'open') { Z.openRoot(el.dataset.path); }
       else if (act === 'card') { const n = Z.node(el.dataset.value); if (n) { if (n.minimized) Z.Canvas.restoreMinimized(n.id); Z.Canvas.focusNode(n.id); } }
       else if (act === 'collection') { const n = Z.node(el.dataset.value); if (n) { if (n.minimized) Z.Canvas.restoreMinimized(n.id); Z.Canvas.focusNode(n.id); Z.Canvas.revealNodeIfOutside(n.id); } }
+      else if (act === 'notes') { Z.toggleNotesDrawer && Z.toggleNotesDrawer(); }
       else if (act === 'trash') Z.openTrashWindow();
     });
     sb.addEventListener('dblclick', (e) => { const el = e.target.closest('.sb-item[data-action="ws"]'); if (el) Z.renameWorkspace(Number(el.dataset.value)); });
@@ -376,7 +384,7 @@
     const items = [];
     if (!n.isSearchCard) {
       items.push({ label: '便签…', icon: 'note', action: () => Z.openNote(n) });
-      items.push({ label: '标记色', icon: 'bookmark', sub: () => [{ custom: () => { const d = document.createElement('div'); d.className = 'menu-swatches'; const cur = Z.getNote(n.path).colorHex || ''; const mk = (c, title) => { const b = document.createElement('button'); b.className = 'sw' + (cur === c ? ' on' : ''); b.title = title; b.style.background = c || 'linear-gradient(135deg,#4587d1 50%,#cf7d45 50%)'; b.addEventListener('click', () => { const wsx = ws(); const note = Object.assign({ text: '', colorHex: '' }, wsx.cardNotes[n.path] || {}); if (c) note.colorHex = c; else note.colorHex = ''; if (!note.text && !note.colorHex) delete wsx.cardNotes[n.path]; else wsx.cardNotes[n.path] = note; Z.Card.renderNote(n); Z.Card.renderHead(n); Z.Canvas.relayout(); Z.save(); Z.menu.close(); }); return b; }; d.appendChild(mk('', '跟随分支色')); Z.NOTE_COLORS.forEach((c) => d.appendChild(mk(c, '标记色'))); return d; } }] });
+      items.push({ label: '标记色', icon: 'bookmark', sub: () => [{ custom: () => { const d = document.createElement('div'); d.className = 'menu-swatches'; const nk = Z.noteKey(n); const cur = Z.getNote(nk).colorHex || ''; const mk = (c, title) => { const b = document.createElement('button'); b.className = 'sw' + (cur === c ? ' on' : ''); b.title = title; b.style.background = c || 'linear-gradient(135deg,#4587d1 50%,#cf7d45 50%)'; b.addEventListener('click', () => { const note = Z.getNote(nk); Z.writeNote(nk, note.text || '', c || ''); Z.menu.close(); }); return b; }; d.appendChild(mk('', '跟随分支色')); Z.NOTE_COLORS.forEach((c) => d.appendChild(mk(c, '标记色'))); return d; } }] });
       items.push({ label: '分支色', icon: 'circle', sub: () => Z.PALETTE.map(([name, hex], i) => ({ label: `${name}`, checked: n.colorIndex === i, action: () => { n.colorIndex = i; Z.Card.renderHead(n); Z.Card.renderRows(n); Z.Card.refreshOpenedStates(); Z.Canvas.relayout(); Z.Canvas.syncMinis(); Z.save(); } })) });
     }
     items.push({ label: n.isSearchCard ? '重新检索' : '刷新', icon: 'refresh', hint: 'F5', action: () => Z.loadNode(n) });
@@ -605,6 +613,8 @@
           <div class="set-group"><h4>文件与操作</h4>
             <div class="set-row"><div class="set-label">记录文件操作<small>开启后，移动、复制、新建文件夹、重命名、移到回收站、压缩与解压缩都会记录到操作记录（Ctrl+Shift+L）。</small></div><div class="set-ctl"><button class="switch ${col.logFileOperations ? 'on' : ''}" id="st-log"></button></div></div>
             <div class="set-row"><div class="set-label">自动调整卡片高度<small>卡片高度随内容自适应，同列多卡平均分配一屏高度；手动拖动卡片右下角后该卡片改为自定义高度。</small></div><div class="set-ctl"><button class="switch ${col.autoCardHeight ? 'on' : ''}" id="st-autoheight"></button></div></div>
+            <div class="set-row"><div class="set-label">显示复选框以便多选<small>选中文件或文件夹时在行首显示复选框，复选后移开焦点仍保留选中状态。</small></div><div class="set-ctl"><button class="switch ${col.checkboxSelection !== false ? 'on' : ''}" id="st-checkbox"></button></div></div>
+            <div class="hint" id="st-checkbox-hint" style="margin:-4px 0 8px">选中文件或文件夹时在行首显示复选框，复选后移开焦点仍保留选中状态；支持方向键移动聚焦行、Ctrl / Shift 点击勾选，并与底部状态栏的多选统计联动。</div>
             <div class="set-row"><div class="set-label">显示隐藏文件<small>名称以 . 或 $ 开头的项目在卡片中淡化显示；关闭后不显示。</small></div><div class="set-ctl"><button class="switch ${w.showHidden ? 'on' : ''}" id="st-hidden"></button></div></div>
           </div>
           <div class="set-group"><h4>新建卡片默认排序</h4>
@@ -618,6 +628,7 @@
           </div>`;
         pane.querySelector('#st-log').onclick = (e) => { col.logFileOperations = !col.logFileOperations; e.currentTarget.classList.toggle('on', col.logFileOperations); Z.save(); };
         pane.querySelector('#st-autoheight').onclick = (e) => { col.autoCardHeight = !col.autoCardHeight; e.currentTarget.classList.toggle('on', col.autoCardHeight); Z.Canvas.relayout(); Z.save(); Z.refreshToolbar(); };
+        pane.querySelector('#st-checkbox').onclick = (e) => { col.checkboxSelection = col.checkboxSelection === false; e.currentTarget.classList.toggle('on', col.checkboxSelection); Z.rerenderAllRows && Z.rerenderAllRows(); Z.Canvas.relayout(); Z.save(); };
         pane.querySelector('#st-hidden').onclick = (e) => { w.showHidden = !w.showHidden; e.currentTarget.classList.toggle('on', w.showHidden); for (const n of w.nodes) { const d = Z.getData(n.id); d.includeHidden = !!w.showHidden; Z.Card.renderRows(n); } Z.Canvas.relayout(); Z.save(); };
         pane.querySelectorAll('#st-sort button').forEach((b) => b.onclick = () => { w.sortField = b.dataset.v; pane.querySelectorAll('#st-sort button').forEach((x) => x.classList.toggle('on', x === b)); Z.save(); });
         pane.querySelectorAll('#st-sortdir button').forEach((b) => b.onclick = () => { w.sortAscending = b.dataset.v === 'asc'; pane.querySelectorAll('#st-sortdir button').forEach((x) => x.classList.toggle('on', x === b)); Z.save(); });
@@ -659,7 +670,7 @@
         pane.querySelector('#st-minimap').onclick = (e) => { w.showMinimap = w.showMinimap === false; e.currentTarget.classList.toggle('on', w.showMinimap); document.body.classList.toggle('no-minimap', !w.showMinimap || !w.nodes.length); Z.save(); };
         pane.querySelector('#st-reset-appr').onclick = () => { Object.assign(w, { theme: 'system', appearance: 'classic', cardPalette: 'paper', tintSubfolders: false, branchStart: 0, pattern: 'dots', canvasBackground: 'theme', customCanvasColor: '', showMinimap: true }); st.collection.fontSize = 11; applyStyle(); render(); };
       } else if (current === 'sidebar') {
-        const rows = [['workspaces', '工作区'], ['folderViews', '文件夹视图（当前画布上已打开的文件夹）'], ['collections', '选集（有选集时显示，无选集自动收起）'], ['favorites', '收藏'], ['favHome', '　└ 主目录'], ['favDesktop', '　└ 桌面'], ['favDocuments', '　└ 文档'], ['favDownloads', '　└ 下载'], ['favPictures', '　└ 图片'], ['favMusic', '　└ 音乐'], ['favMovies', '　└ 视频'], ['customFavorites', '　└ 自定义收藏'], ['locations', '位置'], ['locDrives', '　└ 磁盘'], ['locTrash', '　└ 回收站'], ['recents', '最近打开']];
+        const rows = [['workspaces', '工作区'], ['folderViews', '文件夹视图（当前画布上已打开的文件夹）'], ['collections', '选集（有选集时显示，无选集自动收起）'], ['cardNotes', '标签（卡片便签抽屉入口）'], ['favorites', '收藏'], ['favHome', '　└ 主目录'], ['favDesktop', '　└ 桌面'], ['favDocuments', '　└ 文档'], ['favDownloads', '　└ 下载'], ['favPictures', '　└ 图片'], ['favMusic', '　└ 音乐'], ['favMovies', '　└ 视频'], ['customFavorites', '　└ 自定义收藏'], ['locations', '位置'], ['locDrives', '　└ 磁盘'], ['locTrash', '　└ 回收站'], ['recents', '最近打开']];
         pane.innerHTML = `<div class="set-group"><h4>侧栏显示项目</h4>
             <div class="set-row"><div class="set-label">显示侧栏<small>快捷键 Ctrl+\\</small></div><div class="set-ctl"><button class="switch ${col.sidebarVisible ? 'on' : ''}" id="st-sb-visible"></button></div></div>
             <div class="sw-grid">${rows.map(([k, l]) => `<div class="set-row"><div class="set-label">${l}</div><div class="set-ctl"><button class="switch ${Z.flag(k) ? 'on' : ''}" data-flag="${k}"></button></div></div>`).join('')}</div>
@@ -712,6 +723,11 @@
     if (!col || !Array.isArray(col.workspaces) || !col.workspaces.length) col = Z.newCollection();
     // 兼容与默认值
     col.fontSize = col.fontSize || 11; col.sidebarVisible = col.sidebarVisible !== false; col.autoCardHeight = col.autoCardHeight !== false; col.snapshots = col.snapshots || []; col.showHiddenFiles = !!col.showHiddenFiles; col.newFileNameRule = col.newFileNameRule || '$name'; col.sidebarItems = col.sidebarItems || { flags: {} };
+    // v2.6.3 迁移：状态栏与行首复选框默认开启；旧便签缺 updatedAt 视为很久以前（排序垫底）
+    col.statusBarVisible = col.statusBarVisible !== false; col.checkboxSelection = col.checkboxSelection !== false;
+    col.cardNotes = col.cardNotes || {};
+    for (const k of Object.keys(col.cardNotes)) { const nt = col.cardNotes[k]; if (nt && typeof nt === 'object' && typeof nt.updatedAt !== 'number') nt.updatedAt = 0; }
+    if (col.sidebarItems && col.sidebarItems.flags && col.sidebarItems.flags.cardNotes === undefined) col.sidebarItems.flags.cardNotes = true;
     // v2.1–v2.6 迁移：旧版 xuanPaper 曾改为默认色（原版 Model.swift decode 迁移），默认回到 paper；补齐新字段
     col.workspaces.forEach((w) => {
       w.nodes = w.nodes || []; w.cardNotes = w.cardNotes || {}; w.favorites = w.favorites || []; w.recents = w.recents || []; w.zoom = w.zoom || 1; w.layoutMode = w.layoutMode || 'treeRight'; w.theme = w.theme || 'system'; w.appearance = w.appearance || 'classic';
@@ -765,6 +781,9 @@
         { sep: true },
         { label: '保存当前快照…', icon: 'camera', action: () => Z.saveSnapshot() },
         { label: '一键整理画布', icon: 'tidy', action: () => Z.Canvas.tidyCards() },
+        { sep: true },
+        { label: '显示状态栏', icon: 'statusbar', checked: st.collection.statusBarVisible !== false, action: () => Z.StatusBar.setVisible(st.collection.statusBarVisible === false) },
+        { label: '卡片便签…', icon: 'note', checked: !!(Z.NotesDrawer && Z.NotesDrawer.open), action: () => Z.toggleNotesDrawer() },
         { sep: true },
         { label: '退出枝格', icon: 'x', action: () => { Z.saveNow(); api.winClose(); } },
       ]);
@@ -860,6 +879,30 @@
         Z.search.panel.querySelector('.sp-pin').click();
         await wait(1200);
         Z.Canvas.fitCanvas();
+      } else if (which === 'statusbar' || which === 'checks') {
+        // v2.6.3 底部状态栏 + 行首复选框多选演示：选中两项 → 状态栏显示「已选 2 项 · 含 1 个文件夹」，行首出现已勾选复选框
+        const w = ws(); w.layoutMode = 'treeRight'; w.theme = 'light'; w.appearance = 'classic'; Z.applyTheme(w);
+        const root = await Z.openRoot(proj, { focus: false });
+        await Z.openChild(root, proj + '\\src'); await wait(350);
+        Z.Canvas.relayout(); Z.Canvas.fitCanvas(); Z.Canvas.setSelectedCards(new Set([root.id]));
+        const d = Z.getData(root.id); const list = Z.Card.displayEntries(root);
+        const f1 = list.find((e) => e.name === 'main.js') || list.find((e) => !e.isDir); const f2 = list.find((e) => e.name === 'src') || list.find((e) => e.isDir);
+        if (f1) { d.selected.add(f1.path); d.anchor = f1.path; }
+        if (f2) d.selected.add(f2.path);
+        Z.Card.refreshRowStates(root.id); Z.StatusBar && Z.StatusBar.refresh();
+      } else if (which === 'notesdrawer') {
+        // v2.6.3 卡片便签浮动抽屉演示：含画布中便签、选集便签、未打开便签与路径失效便签
+        const w = ws(); w.layoutMode = 'treeRight'; w.theme = 'light'; w.appearance = 'classic'; Z.applyTheme(w);
+        const root = await Z.openRoot(proj, { focus: false });
+        const src = await Z.openChild(root, proj + '\\src'); await wait(350);
+        const items = ['package.json', 'README.md', 'main.js'].map((n) => ({ path: proj + '\\' + n, name: n, isDir: false, size: 1200, mtime: Date.now() }));
+        const col = await Z.createCollection('演示选集', items); await wait(500);
+        Z.writeNote(root.path, '工作区根目录：本周五前把 src 里的引导线文案再校对一遍；截图放 shots 目录。', '#e5a43b');
+        Z.writeNote(col.id ? 'collection:' + col.id : '', '选集便签：发布前先核对 README 与 CHANGELOG 的版本号是否一致。', '#4f95e0');
+        Z.writeNote(proj + '\\assets', '素材便签：这张卡片还没打开，定位后可回到画布查看。', '#4fa87a');
+        Z.writeNote(proj + '\\已删除的旧目录', '失效便签：原目录已被移除，可一键清除。', '#d95f5f');
+        Z.Canvas.relayout(); Z.Canvas.fitCanvas(); Z.Canvas.setSelectedCards(new Set([root.id]));
+        Z.NotesDrawer && Z.NotesDrawer.setOpen(true); await wait(200);
       }
     } catch (e) { console.error('shot mode error', e); }
   }

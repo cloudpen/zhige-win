@@ -192,8 +192,7 @@
     Z.Canvas.relayout();
     await S.runForCard(node);
     Z.Canvas.relayout();
-    Z.Canvas.revealNodeIfOutside(node.id, { full: true });
-    Z.Canvas.animateOpen(node.id, null);
+    Z.Canvas.animateOpen(node.id, null, 300, () => { if (Z.node(node.id)) Z.Canvas.revealNodeIfOutside(node.id, { full: true }); });
     Z.Canvas.setSelectedCards(new Set([node.id]));
     Z.save(); Z.refreshSidebar && Z.refreshSidebar(); Z.updateEmpty && Z.updateEmpty();
     S.close();

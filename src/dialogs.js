@@ -201,7 +201,28 @@
 
   /* ---------------------------------- 便签 ---------------------------------- */
   Z.NOTE_COLORS = ['#e5a43b', '#d95f5f', '#4f95e0', '#4fa87a', '#8a6fd0', '#d97ba8', '#5aa8b8', '#7a8494'];
-  Z.getNote = (path) => { const ws = Z.ws(); return (ws.cardNotes && ws.cardNotes[path]) || { text: '', colorHex: '' }; };
+  /** v2.6.3 便签键：目录/压缩包卡片用路径，选集卡片用 "collection:<id>"（与 macOS 原版一致） */
+  Z.noteKey = (node) => !node ? '' : (node.isCollection ? 'collection:' + node.id : (node.path || ''));
+  Z.getNote = (key) => { const ws = Z.ws(); const n = key && ws.cardNotes && ws.cardNotes[key]; return n ? { text: n.text || '', colorHex: n.colorHex || '', updatedAt: n.updatedAt || 0 } : { text: '', colorHex: '', updatedAt: 0 }; };
+  /** 统一的便签写入口：写入工作区（带 updatedAt）、同步已打开卡片与抽屉/状态栏；空便签即删除条目 */
+  Z.writeNote = (key, text, colorHex, opts = {}) => {
+    const ws = Z.ws(); if (!key) return;
+    const has = !!(text || colorHex);
+    if (!key.startsWith('collection:')) {
+      for (const n of ws.nodes) if (!n.isSearchCard && !n.isCollection && n.path === key) { n.note = has ? (text || '') : ''; n.noteColor = has ? (colorHex || '') : ''; }
+    }
+    if (has) ws.cardNotes[key] = { text: text || '', colorHex: colorHex || '', updatedAt: Date.now() };
+    else delete ws.cardNotes[key];
+    // 同步画布上所有同键卡片（目录卡或选集卡）
+    for (const n of ws.nodes) {
+      if (Z.noteKey(n) !== key) continue;
+      Z.Card.renderNote(n); Z.Card.renderHead(n);
+    }
+    if (Z.Canvas && Z.Canvas.relayout) Z.Canvas.relayout();
+    if (Z.NotesDrawer && Z.NotesDrawer.onNoteChanged) Z.NotesDrawer.onNoteChanged(key);
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
+    if (opts.saveNow && Z.saveNow) Z.saveNow(); else if (Z.save) Z.save();
+  };
   // 便签变了：刷新卡片底部便签条与标题栏便签按钮；有/无便签切换时重算卡片高度
   Z.updateNote = (node) => {
     if (!node) return;
@@ -211,16 +232,17 @@
   // 便签编辑浮窗（复刻 CardNoteEditor.swift）：贴在卡片标题栏便签按钮下方，输入即自动保存，点外部/ Esc /「完成」收起
   Z.openNote = (node, anchorEl) => {
     if (!node || node.isSearchCard) return;
-    const ws = Z.ws();
+    const key = Z.noteKey(node);
     const pop = Z._notePop;
     if (pop && pop.nodeId === node.id) { Z.closeNote(); return; } // 再点一次同一按钮 = 收起
     if (pop) Z.closeNote();
-    const cur = Z.getNote(node.path);
+    const cur = Z.getNote(key);
     let color = cur.colorHex || '';
+    const title = node.isCollection ? (node.name || '选集') : (Z.baseName(node.path) || node.path);
     const el = document.createElement('div');
     el.className = 'note-pop';
     el.innerHTML = `
-      <div class="np-head"><span class="np-title">${Z.icon('note', 15)}<span>卡片便签 · ${Z.esc(Z.baseName(node.path))}</span></span><button class="np-x" title="收起（Esc）">${Z.icon('x', 14)}</button></div>
+      <div class="np-head"><span class="np-title">${Z.icon('note', 15)}<span>卡片便签 · ${Z.esc(title)}</span></span><button class="np-x" title="收起（Esc）">${Z.icon('x', 14)}</button></div>
       <textarea class="text-input note-input" rows="5" placeholder="写点什么，留给下次打开这个文件夹的自己…（输入即自动保存）" spellcheck="false"></textarea>
       <div class="note-colors"><span class="hint" style="margin-right:4px">标记色</span><button class="note-c ${color === '' ? 'on' : ''}" data-c="" title="跟随分支色" style="background:linear-gradient(135deg,#4587d1 50%,#cf7d45 50%)"></button>${Z.NOTE_COLORS.map((c) => `<button class="note-c ${color === c ? 'on' : ''}" data-c="${c}" style="background:${c}"></button>`).join('')}</div>
       <div class="np-foot"><button class="btn small np-clear">清除便签</button><span class="np-hint">仅保存在枝格工作区，不写入文件夹</span><button class="btn small primary np-done">完成</button></div>`;
@@ -246,10 +268,8 @@
     const apply = (immediate) => {
       const text = ta.value;
       const has = !!(text.trim() || color);
-      if (has) ws.cardNotes[node.path] = { text, colorHex: color }; else delete ws.cardNotes[node.path];
-      Z.Card.renderNote(node); Z.Card.renderHead(node);
+      Z.writeNote(key, has ? text : '', color, { saveNow: immediate });
       if (has !== had) { had = has; Z.Canvas.relayout(); }
-      if (immediate) Z.saveNow ? Z.saveNow() : Z.save(); else Z.save();
     };
     ta.addEventListener('input', () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => apply(false), 160); });
     el.querySelectorAll('.note-c').forEach((b) => b.addEventListener('click', () => { color = b.dataset.c; el.querySelectorAll('.note-c').forEach((x) => x.classList.toggle('on', x === b)); apply(true); }));
@@ -376,6 +396,7 @@
       ['重命名工作区', ['Ctrl', 'Shift', 'R']], ['操作记录', ['Ctrl', 'Shift', 'L']], ['全选卡片', ['Ctrl', 'A']],
       ['框选多卡', ['Shift', '拖动空白']], ['重命名所选文件', ['F2']], ['移到回收站', ['Delete']], ['复制 / 剪切 / 粘贴', ['Ctrl', 'C', '/', 'X', '/', 'V']],
       ['新建文件夹', ['Ctrl', 'Shift', 'N']], ['刷新全部卡片', ['F5']], ['快捷键一览', ['F1']],
+      ['卡片便签抽屉', ['Ctrl', 'Shift', 'B']], ['显示 / 隐藏底部状态栏', ['Ctrl', 'Alt', 'S']], ['收起便签抽屉', ['Esc']],
     ];
     const body = `<div class="shortcut-grid">${rows.map(([n, ks]) => `<div class="sc-row"><span class="sc-name">${n}</span><span class="sc-keys">${ks.map((k) => k === '/' ? '<span style="color:var(--fg2)">/</span>' : `<span class="kbd">${k}</span>`).join('')}</span></div>`).join('')}</div><div class="hint" style="margin-top:12px">卡片间拖放可移动文件；按住 Ctrl 拖放为复制。拖动卡片标题栏可自由摆放（自动切换为手动排布）。缩放：Ctrl + 滚轮，或以鼠标位置为中心。空白处拖动为平移画布。</div>`;
     Z.modal({ title: '快捷键一览', body, width: 640, icon: 'keyboard', foot: [{ label: '关闭' }] });
@@ -400,7 +421,7 @@
 枝格相交，一脉相随。`;
   // 「关于枝格」：应用标识、题诗与作者信息，文案与 macOS 原版 AboutWindowController 保持一致
   Z.openAbout = () => {
-    const ver = Z.state.info?.version || '2.6.1';
+    const ver = Z.state.info?.version || '2.6.3';
     const body = `<div class="about-page">
       <div class="ab-header">${Z.logoSvg(112)}<div class="ab-title"><div class="ab-name">枝格</div><div class="ab-sub">画布式树状文件管理器</div><div class="ab-meta">版本 ${Z.esc(ver)} · Windows 版</div></div></div>
       <div class="ab-sep"></div>

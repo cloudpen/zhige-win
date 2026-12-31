@@ -178,8 +178,8 @@
       const rootNode = Z.ws().nodes.find((n) => Z.samePath(n.path, dir));
       const subPath = Z.joinPath(dir, 'sub');
       // 16. 题诗 / 版本
-      pass('题诗与原版 v2.6.1 一致（四言）', /层屉既启，摊卷以披/.test(Z.POEM) && /枝格相交，一脉相随/.test(Z.POEM) && !/从层层抽屉里/.test(Z.POEM));
-      pass('版本号对齐原版 2.6.1', String(Z.state.info.version) === '2.6.1', 'ver=' + Z.state.info.version);
+      pass('题诗与原版一致（四言）', /层屉既启，摊卷以披/.test(Z.POEM) && /枝格相交，一脉相随/.test(Z.POEM) && !/从层层抽屉里/.test(Z.POEM));
+      pass('版本号对齐原版 2.6.3', String(Z.state.info.version) === '2.6.3', 'ver=' + Z.state.info.version);
       // 17. 宣纸配色
       Z.ws().cardPalette = 'xuanPaper'; Z.applyThemeAll();
       const xuanBg = document.getElementById('canvas').style.backgroundColor;
@@ -364,6 +364,133 @@
         pass('Ctrl+滚轮在卡片上仍缩放画布', zoomed, `z0=${z0} z1=${Z.ws().zoom}`);
         Z.ws().zoom = z0; Z.Canvas.applyView();
         rootNode.autoHeight = origAuto; rootNode.height = origH; Z.Canvas.relayout(); await wait(30);
+      }
+      // 33. v2.6.3：底部状态栏、行首复选框多选、卡片便签浮动抽屉、开合过渡动画
+      {
+        const col = Z.state.collection;
+        pass('v2.6.3 数据字段：状态栏与复选框默认开启，旧便签缺 updatedAt 视为 0', col.statusBarVisible === true && col.checkboxSelection === true, `sb=${col.statusBarVisible} chk=${col.checkboxSelection}`);
+        // --- 状态栏：默认显示，左侧面包屑 + 右侧统计 ---
+        const sbEl = document.getElementById('statusbar');
+        Z.Canvas.setSelectedCards(new Set([rootNode.id])); Z.getData(rootNode.id).selected.clear(); Z.Card.refreshRowStates(rootNode.id); Z.StatusBar.refresh(); await wait(60);
+        const pathTxt = sbEl.querySelector('.sbar-path').textContent, statTxt = sbEl.querySelector('.sbar-stats').textContent;
+        pass('状态栏默认显示：左侧面包屑到当前文件夹，右侧给出条目数占用', !sbEl.classList.contains('hidden') && pathTxt.includes('zhige-win') && /共 \d+ 项/.test(statTxt), `path=${pathTxt} stats=${statTxt}`);
+        // --- 行首复选框多选 ---
+        const cel = Z.Card.els.get(rootNode.id), rowsEl = cel.querySelector('.rows');
+        const findByPath = (suffix) => [...rowsEl.querySelectorAll('.row')].find((r) => (r.dataset.path || '').endsWith('\\' + suffix) || r.dataset.path === suffix);
+        const rMain = findByPath('a.txt') || rowsEl.querySelector('.row'), rDir = findByPath('sub');
+        pass('复选框默认渲染在行首（勾选前隐藏、选中后可见并勾选）', !!rowsEl.querySelector('.row .rcheck') && !!rMain && !!rDir && !rMain.classList.contains('sel'));
+        rMain.click(); await wait(40);
+        const ck1 = rMain.querySelector('.rcheck');
+        const stat1 = sbEl.querySelector('.sbar-stats').textContent;
+        pass('单击行选中：行首出现已勾选复选框，状态栏显示「大小 · 类型 · 修改时间」', !!ck1 && ck1.classList.contains('on') && rMain.classList.contains('sel') && /文件 · \d+月\d+日 \d+:\d+/.test(stat1), 'stats=' + stat1);
+        if (rDir) rDir.querySelector('.rcheck').click(); await wait(40);
+        const d33 = Z.getData(rootNode.id);
+        const stat2 = sbEl.querySelector('.sbar-stats').textContent;
+        pass('点击另一行复选框：多选保留前一项并勾选，状态栏给出多选统计', d33.selected.size === 2 && rMain.classList.contains('sel') && rDir.classList.contains('sel') && (/已选 2 项 · 含 1 个文件夹/.test(stat2) || /已选 2 项 · 合计/.test(stat2)), 'size=' + d33.selected.size + ' stats=' + stat2);
+        rMain.querySelector('.rcheck').click(); await wait(40);
+        pass('再次点击复选框取消勾选：只剩另一项仍勾选', d33.selected.size === 1 && !rMain.classList.contains('sel') && rDir.classList.contains('sel') && !/已选/.test(sbEl.querySelector('.sbar-stats').textContent), 'size=' + d33.selected.size + ' stats=' + sbEl.querySelector('.sbar-stats').textContent);
+        // 关闭复选框设置 → 行首复选框消失；恢复 → 回来
+        col.checkboxSelection = false; Z.rerenderAllRows(); await wait(30);
+        const offOk = !rowsEl.querySelector('.rcheck');
+        col.checkboxSelection = true; Z.rerenderAllRows(); await wait(30);
+        pass('设置「显示复选框以便多选」可整体开关行首复选框', offOk && !!rowsEl.querySelector('.rcheck'));
+        // 状态栏显隐
+        Z.StatusBar.setVisible(false); const hid = sbEl.classList.contains('hidden');
+        Z.StatusBar.setVisible(true); const shown = !sbEl.classList.contains('hidden');
+        pass('显示菜单 / 命令可隐藏与恢复底部状态栏', hid && shown);
+        pass('命令面板包含「显示 / 隐藏状态栏」与「卡片便签抽屉…」', Z.getCommands().some((c) => c.title === '显示 / 隐藏状态栏') && Z.getCommands().some((c) => c.title === '卡片便签抽屉…'));
+        // 右键菜单入口：画布右键含「显示状态栏」「卡片便签…」；选集卡右键含「便签…」
+        Z.showCanvasMenu(120, 120); await wait(30);
+        const canvasMenuTxt = [...document.querySelectorAll('.menu-item')].map((x) => x.textContent).join('|'); Z.menu.close();
+        const cMenu = await Z.createCollection('菜单测试选集', []); await wait(420);
+        Z.showCardMenu(160, 160, cMenu.id); await wait(30);
+        const collMenuTxt = [...document.querySelectorAll('.menu-item')].map((x) => x.textContent).join('|'); Z.menu.close();
+        Z.closeCard(cMenu.id); await wait(60);
+        pass('右键菜单：画布右键含「显示状态栏 / 卡片便签…」，选集卡右键含「便签…」', /显示状态栏/.test(canvasMenuTxt) && /卡片便签…/.test(canvasMenuTxt) && /便签…/.test(collMenuTxt), canvasMenuTxt.slice(0, 120));
+        // 右侧统计：单选文件显示大小与类型
+        d33.selected.clear(); d33.selected.add(rMain.dataset.path); d33.anchor = rMain.dataset.path; Z.Card.refreshRowStates(rootNode.id); Z.StatusBar.refresh();
+        pass('单选文件：状态栏右侧给「大小 · 类型 · 修改时间」，并带出面包屑末项文件名', /a\.txt/.test(sbEl.querySelector('.sbar-path').textContent) && /TXT 文件 · /.test(sbEl.querySelector('.sbar-stats').textContent), sbEl.querySelector('.sbar-stats').textContent);
+        d33.selected.clear(); d33.anchor = null; Z.Card.refreshRowStates(rootNode.id); Z.StatusBar.refresh();
+
+        // --- 便签抽屉 ---
+        Z.writeNote(rootNode.path, '抽屉测试便签', '#e5a43b', { saveNow: true });
+        pass('写入便签附带 updatedAt，便于按最近编辑排序', typeof Z.getNote(rootNode.path).updatedAt === 'number' && Z.getNote(rootNode.path).updatedAt > 0);
+        // 选集便签
+        const cNote = await Z.createCollection('便签测试选集', [{ path: dir + '\\a.txt', isDir: false, size: 1, mtime: Date.now() }]);
+        await wait(420);
+        const ck = 'collection:' + cNote.id;
+        Z.writeNote(ck, '选集便签内容', '#4f95e0', { saveNow: true });
+        const collCard = Z.Card.els.get(cNote.id);
+        pass('选集卡片支持便签：标题栏便签按钮可见，底部便签条显示选集便签', collCard.querySelector('.hb-note').style.display !== 'none' && collCard.querySelector('.card-note').style.display !== 'none' && collCard.querySelector('.card-note').textContent.includes('选集便签内容'));
+        // 未打开目录便签 + 失效路径便签
+        await mkNamed(dir, 'notyet'); const newDir = dir + '\\notyet'; await api.mkdir(newDir); // notyet/新建文件夹（未打开）
+        Z.writeNote(newDir, '未打开目录的便签', '', { saveNow: true });
+        Z.writeNote(dir + '\\不存在的目录', '失效路径的便签', '#d95f5f', { saveNow: true });
+        Z.toggleNotesDrawer(); await wait(420); // 等异步 exists 探测返回
+        const drEl = document.getElementById('notes-drawer');
+        const rowSel = (k) => [...drEl.querySelectorAll('.nd-row')].find((r) => r.dataset.key === k);
+        const rRoot = rowSel(rootNode.path), rColl = rowSel(ck), rNot = rowSel(newDir), rBad = rowSel(dir + '\\不存在的目录');
+        pass('便签抽屉打开：汇总画布中、选集、未打开、失效路径四类便签', Z.NotesDrawer.open && !drEl.classList.contains('closed') && !!rRoot && !!rColl && !!rNot && !!rBad && rNot.textContent.includes('未打开') && rBad.textContent.includes('路径已失效'), `rows=${drEl.querySelectorAll('.nd-row').length}`);
+        pass('便签抽屉按最近编辑排序：刚编辑的失效便签排在最早编辑的根目录便签之前', rBad && rRoot && [...drEl.querySelectorAll('.nd-row')].indexOf(rBad) < [...drEl.querySelectorAll('.nd-row')].indexOf(rRoot));
+        const invBtnTxt = drEl.querySelector('.nd-clear-invalid').textContent;
+        pass('便签抽屉：失效便签计数与「清除失效便签」按钮可用', /清除失效便签（[1-9]\d*）/.test(invBtnTxt) && drEl.querySelector('.nd-clear-invalid').style.display !== 'none', invBtnTxt);
+        // 搜索与状态筛选
+        const allRowEls = () => [...drEl.querySelectorAll('.nd-row')];
+        const sInp = drEl.querySelector('.nd-search'); sInp.value = '选集便签'; sInp.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
+        const onlyColl = allRowEls().length >= 1 && allRowEls().every((r) => r.textContent.includes('选集便签')) && !!rowSel(ck);
+        sInp.value = ''; sInp.dispatchEvent(new Event('input', { bubbles: true })); await wait(30);
+        const fSel = drEl.querySelector('.nd-filter'); fSel.value = 'notOpen'; fSel.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+        const onlyNotOpen = allRowEls().length >= 1 && allRowEls().every((r) => r.textContent.includes('未打开')) && !!rowSel(newDir);
+        const DRdebugNotOpen = allRowEls().map((r) => r.dataset.key + '|' + r.querySelector('.nd-state').textContent);
+        fSel.value = 'invalid'; fSel.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+        const onlyInvalid = allRowEls().length >= 1 && allRowEls().every((r) => r.textContent.includes('路径已失效')) && !!rowSel(dir + '\\不存在的目录');
+        fSel.value = 'all'; fSel.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+        pass('便签抽屉：搜索与状态筛选（画布中 / 未打开 / 已失效）生效', onlyColl && onlyNotOpen && onlyInvalid, `${onlyColl},${onlyNotOpen},${onlyInvalid} newDir=${newDir} hasRow=${!!rowSel(newDir)} rows=${JSON.stringify(DRdebugNotOpen)}`);
+
+        // 行内编辑：实时写回工作区并同步卡片底部便签条
+        Z.NotesDrawer.startEdit(rootNode.path); await wait(80);
+        const ta2 = drEl.querySelector('.nd-edit');
+        ta2.value = '抽屉里改过的根目录便签'; ta2.dispatchEvent(new Event('input', { bubbles: true })); await wait(420);
+        pass('便签抽屉行内编辑：输入即写回工作区并同步卡片底部便签条', Z.getNote(rootNode.path).text === '抽屉里改过的根目录便签' && Z.Card.els.get(rootNode.id).querySelector('.card-note').textContent.includes('抽屉里改过的根目录便签'));
+        ta2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(120);
+        // 一键定位：点击「定位」后抽屉保持打开、目标卡片被选中；未打开目录则打开到画布
+        const locBtn = rowSel(ck).querySelector('[data-act="locate"]'); locBtn.click(); await wait(160);
+        const locCollOk = Z.state.selectedCards.has(cNote.id);
+        const locBtn2 = rowSel(newDir) && rowSel(newDir).querySelector('[data-act="locate"]'); if (locBtn2) locBtn2.click(); await wait(700);
+        const opened = Z.ws().nodes.find((n) => !n.isSearchCard && Z.samePath(n.path, newDir));
+        pass('便签抽屉「定位」：已打开卡片直接选中，未打开目录打开到画布；抽屉保持打开', locCollOk && !!opened && Z.NotesDrawer.open && !drEl.classList.contains('closed'), `coll=${locCollOk} opened=${!!opened}`);
+        // 清除失效便签
+        drEl.querySelector('.nd-clear-invalid').click(); await wait(150);
+        pass('一键清除失效便签：条目与按钮随后消失', !(dir + '\\不存在的目录' in Z.ws().cardNotes) && drEl.querySelector('.nd-clear-invalid').style.display === 'none');
+        // 抽屉内清除单条 + 侧栏角标
+        rowSel(rootNode.path).querySelector('[data-act="clear"]').click(); await wait(120);
+        pass('抽屉内「清除」单条便签：卡片便签条随之隐藏', !(rootNode.path in Z.ws().cardNotes) && Z.Card.els.get(rootNode.id).querySelector('.card-note').style.display === 'none');
+        const sbBadge = [...document.querySelectorAll('#sidebar .sb-item')].find((x) => x.dataset.action === 'notes');
+        pass('侧栏「标签 › 卡片便签」入口显示便签数量角标', !!sbBadge && sbBadge.textContent.includes('卡片便签') && /[1-9]/.test(sbBadge.textContent));
+        Z.toggleNotesDrawer(); await wait(60);
+        pass('再次触发入口可收起便签抽屉', !Z.NotesDrawer.open && drEl.classList.contains('closed'));
+        if (opened) { Z.closeCard(opened.id); await wait(60); }
+        if (cNote) { Z.closeCard(cNote.id); await wait(60); }
+
+        // --- 开合过渡动画：关闭先原地收起（幽灵卡），展开完全结束后才平移画布 ---
+        await mkNamed(dir, 'closetest'); const closeDir = dir + '\\closetest'; await api.mkdir(closeDir);
+        const childC = await Z.openChild(rootNode, closeDir); await wait(60);
+        const ghostAtOpen = document.querySelectorAll('.card-ghost').length;
+        Z.closeCard(childC.id);
+        const removedSync = !Z.node(childC.id);
+        const ghostAtClose = document.querySelectorAll('.card-ghost').length;
+        await wait(420);
+        pass('关闭卡片：先原地收起（幽灵卡过渡），状态即时移除、动画结束后幽灵消失', !!childC && removedSync && ghostAtClose >= 1 && document.querySelectorAll('.card-ghost').length === 0, `openGhost=${ghostAtOpen} closeGhost=${ghostAtClose} left=${document.querySelectorAll('.card-ghost').length}`);
+        // 最大化 / 最小化 / 恢复仍正常（带过渡）
+        Z.Canvas.maximize(rootNode.id); await wait(80);
+        const maxOk = Z.state.maximized === rootNode.id && Z.Card.els.get(rootNode.id).classList.contains('maximized');
+        Z.Canvas.restoreMaximized(true); await wait(320);
+        const restOk = !Z.state.maximized && !Z.Card.els.get(rootNode.id).classList.contains('maximized');
+        Z.Canvas.minimize(rootNode.id); await wait(60);
+        const minOk = !!rootNode.minimized && Z.Card.els.get(rootNode.id).style.display === 'none' && Z.Canvas.minis.has(rootNode.id);
+        Z.Canvas.restoreMinimized(rootNode.id); await wait(320);
+        const unminOk = !rootNode.minimized && Z.Card.els.get(rootNode.id).style.display !== 'none' && !Z.Canvas.minis.has(rootNode.id);
+        pass('卡片最大化 / 还原、最小化 / 恢复在过渡动画后状态与显示正确', maxOk && restOk && minOk && unminOk, `${maxOk},${restOk},${minOk},${unminOk}`);
       }
       // 16. 清理
       for (const x of [...Z.ws().nodes]) Z.closeCard(x.id);

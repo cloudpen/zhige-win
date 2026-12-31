@@ -145,6 +145,8 @@
     path: '<path d="M4 6h6l2 2h8v10H4z"/><path d="M8 14h8"/>',
     filePlus: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M12 11v6M9 14h6"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 6.2A9 9 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.7 3.4M6.4 7.4A16 16 0 0 0 2.5 12S6 18 12 18a8.6 8.6 0 0 0 3.6-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    statusbar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15.5h18M6.5 17.7h4M14 17.7h3.5"/>',
+    checkSquare: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
   };
   Z.icon = (name, size = 18, stroke = 1.7) => {
     const p = P[name] || P.circle;

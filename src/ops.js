@@ -31,6 +31,9 @@
     newFileTemplates: null,     // null → 使用 Z.DEFAULT_TEMPLATES
     newFileNameRule: '$name',
     showHiddenFiles: false,     // 工具栏隐藏文件开关（Ctrl+.），全局持久化
+    // v2.6.3 新增：底部状态栏（显示菜单 → 显示状态栏）与行首复选框多选（设置 → 通用）
+    statusBarVisible: true,
+    checkboxSelection: true,
   });
   // 隐藏文件全局开关
   Z.showHidden = () => !!(Z.state.collection && Z.state.collection.showHiddenFiles);

@@ -118,13 +118,13 @@
   const FIT = { header: 36, columnHeader: 30, filter: 29, row: 28, bottomInset: 6, minHeight: 116, maxHeight: 6000, columnGap: 28, screenMargin: 32, columnTolerance: 80 };
   C.contentHeight = (node) => {
     if (node.isCollection) {
-      const note = Z.getNote(node.path);
+      const note = Z.getNote(Z.noteKey ? Z.noteKey(node) : node.path);
       return FIT.header + (node.items || []).length * 46 + (note.text || note.colorHex ? 40 : 0) + FIT.bottomInset + 6;
     }
     if (node.isSearchCard) return FIT.header + (Z.search.results[node.id] || []).length * 36 + FIT.bottomInset + 4;
     const d = Z.state.cardData.get(node.id);
     const rows = d ? Z.visibleEntries(node.id).length : 0;
-    const note = Z.getNote(node.path);
+    const note = Z.getNote(Z.noteKey ? Z.noteKey(node) : node.path);
     const noteH = note.text || note.colorHex ? 40 : 0;
     // v2.3+ 缩略图视图：行高 70；普通视图：行高 28
     if (node.thumbnailMode) return FIT.header + rows * 70 + noteH + FIT.bottomInset + 6 + (node.isSearchCard ? 0 : 4);
@@ -490,18 +490,84 @@
   };
 
   /* ---------------------------------- 最小化 / 恢复 ---------------------------------- */
+  /** v2.6.3：统一缓动过渡（60Hz 浏览器合成动画；系统「减弱动态效果」时直接到位） */
+  C.prefersReducedMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  /** FLIP 过渡：元素已处于最终位置时，从 fromRect（视口坐标）缓动到当前实际矩形 */
+  C.flipFrom = (el, fromRect, duration = 240) => {
+    if (!el || !fromRect || C.prefersReducedMotion()) return null;
+    const to = el.getBoundingClientRect();
+    const dx = fromRect.left - to.left, dy = fromRect.top - to.top;
+    const sx = to.width ? fromRect.width / to.width : 1, sy = to.height ? fromRect.height / to.height : 1;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.005 && Math.abs(sy - 1) < 0.005) return null;
+    try {
+      el.classList.add('no-trans');
+      const anim = el.animate([
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.35 },
+        { transform: 'translate(0px, 0px) scale(1, 1)', opacity: 1 },
+      ], { duration, easing: 'cubic-bezier(.165,.84,.44,1)' });
+      anim.onfinish = anim.oncancel = () => { try { el.classList.remove('no-trans'); C.drawWires(); } catch {} };
+      return anim;
+    } catch (e) { el.classList.remove('no-trans'); return null; }
+  };
+  /** 用轻量幽灵克隆在固定定位层上做收起 / 最小化过渡（不改动真实卡片的即时状态） */
+  C.makeGhost = (el) => {
+    if (!el || !el.isConnected || C.prefersReducedMotion()) return null;
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) return null;
+    const g = el.cloneNode(true);
+    g.classList.add('card-ghost'); g.classList.remove('selected', 'maximized', 'dim', 'opening', 'dragging', 'no-trans');
+    g.style.cssText += `;position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0;transform:none;transform-origin:top left;pointer-events:none;z-index:80;transition:none;`;
+    document.body.appendChild(g);
+    return g;
+  };
+  C.animateGhost = (g, toRect, opts = {}) => {
+    const duration = opts.duration || 220;
+    if (!g || !toRect) return null;
+    const r = { left: parseFloat(g.style.left) || 0, top: parseFloat(g.style.top) || 0, width: g.offsetWidth || 1, height: g.offsetHeight || 1 };
+    const dx = toRect.left - r.left, dy = toRect.top - r.top;
+    const sx = toRect.width / r.width, sy = toRect.height / r.height;
+    try {
+      const anim = g.animate([
+        { transform: 'translate(0px,0px) scale(1,1)', opacity: 1 },
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: opts.endOpacity == null ? 0 : opts.endOpacity },
+      ], { duration, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+      let done = false;
+      const kill = () => { if (done) return; done = true; try { g.remove(); } catch {} if (opts.onDone) opts.onDone(); };
+      anim.onfinish = kill; anim.oncancel = () => { try { g.remove(); } catch {} };
+      setTimeout(kill, duration + 180);
+      return anim;
+    } catch (e) { try { g.remove(); } catch {} return null; }
+  };
   C.minimize = (id) => {
     const n = Z.node(id); if (!n) return;
     if (Z.state.maximized === id) C.restoreMaximized(false);
+    const el = Z.Card.els.get(id);
+    const ghost = el && el.style.display !== 'none' ? C.makeGhost(el) : null;
     n.minimized = true;
-    const el = Z.Card.els.get(id); if (el) el.style.display = 'none';
+    if (el) el.style.display = 'none';
     C.relayout(); Z.Card.refreshOpenedStates(); Z.save();
+    const mini = C.minis.get(id);
+    if (ghost && mini) {
+      const mr = mini.getBoundingClientRect();
+      // 卡片收拢成一枚小图标：克隆卡片缩向图标位置
+      C.animateGhost(ghost, { left: mr.left, top: mr.top, width: mr.width, height: mr.height }, { duration: 240, endOpacity: 0.25 });
+      mini.classList.add('mini-pop');
+      setTimeout(() => mini.classList.remove('mini-pop'), 280);
+    }
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
   };
   C.restoreMinimized = (id) => {
     const n = Z.node(id); if (!n || !n.minimized) return;
+    const m = C.minis.get(id);
+    const fromRect = m ? m.getBoundingClientRect() : null;
     n.minimized = false;
-    const m = C.minis.get(id); if (m) { m.remove(); C.minis.delete(id); }
+    if (m) { m.remove(); C.minis.delete(id); }
     C.relayout(); Z.Card.refreshOpenedStates(); Z.save();
+    const el = Z.Card.els.get(id);
+    if (el && fromRect) {
+      // 先固定在原卡片坐标上，再从图标位置 FLIP 展开
+      C.flipFrom(el, fromRect, 260);
+    }
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
   };
   C.removeMini = (id) => { const m = C.minis.get(id); if (m) { m.remove(); C.minis.delete(id); } };
   C.syncMinis = () => {
@@ -566,23 +632,35 @@
     if (Z.state.maximized) C.restoreMaximized(false);
     if (n.minimized) C.restoreMinimized(id);
     const el = Z.Card.els.get(id); if (!el) return;
+    const fromRect = el.getBoundingClientRect();
     Z.state.maximized = id;
     el.classList.add('maximized'); el.classList.remove('no-trans');
     C.maxLayer.appendChild(el);
     C.maxLayer.classList.add('on');
     for (const [oid, oel] of Z.Card.els) if (oid !== id) oel.classList.add('dim');
     C.applyMaxFrame();
+    // v2.6.3：从原卡片矩形缓动放大到最大化画框
+    if (fromRect && fromRect.width) {
+      const anim = C.flipFrom(el, fromRect, 260);
+      if (anim) { C.anims.set(id, anim); const done = () => { if (C.anims.get(id) === anim) C.anims.delete(id); C.drawWires(); }; anim.onfinish = done; anim.oncancel = done; }
+    }
     requestAnimationFrame(() => { C.drawWires(); C.drawMinimap(); });
     Z.refreshToolbar && Z.refreshToolbar();
   };
   C.restoreMaximized = (animated) => {
     const id = Z.state.maximized; if (!id) return;
-    Z.state.maximized = null;
     const el = Z.Card.els.get(id);
+    const fromRect = el ? el.getBoundingClientRect() : null;
+    Z.state.maximized = null;
     C.maxLayer.classList.remove('on');
     for (const oel of Z.Card.els.values()) oel.classList.remove('dim');
     if (el) { el.classList.remove('maximized'); C.cardsLayer.appendChild(el); }
     C.relayout();
+    // v2.6.3：从最大化画框缓动收回原卡片位置
+    if (animated && el && fromRect && fromRect.width) {
+      const anim = C.flipFrom(el, fromRect, 260);
+      if (anim) { C.anims.set(id, anim); const done = () => { if (C.anims.get(id) === anim) C.anims.delete(id); C.drawWires(); }; anim.onfinish = done; anim.oncancel = done; }
+    }
     Z.refreshToolbar && Z.refreshToolbar();
   };
 
@@ -692,8 +770,9 @@
     }
     return { x: Math.round(x), y: Math.round(y) };
   };
-  C.animateOpen = (id, parent, duration = 300) => {
-    const el = Z.Card.els.get(id), n = Z.node(id); if (!el || !n) return;
+  C.animateOpen = (id, parent, duration = 300, onDone) => {
+    const el = Z.Card.els.get(id), n = Z.node(id); if (!el || !n) { if (onDone) { try { onDone(); } catch {} } return; }
+    if (C.prefersReducedMotion && C.prefersReducedMotion()) { if (onDone) { try { onDone(); } catch {} } return; }
     const p = C.positions.get(id) || { x: 0, y: 0 };
     const W = n.width, H = n.height;
     // 起点：子卡自父卡右缘（标题下方）以小矩形长出；根卡从目标中心出现
@@ -719,13 +798,15 @@
         if (cancelAnim) { try { anim.cancel(); } catch {} }
         el.classList.remove('no-trans');
         C.drawWires();
+        // v2.6.3：先原地展开，完全展开后再平移画布带入视野（由调用方在回调里做纯平移校正）
+        if (onDone) { try { onDone(); } catch (e) { console.warn(e); } }
       };
       // 兜底：即使窗口被遮挡、渲染帧暂停（动画时间线不推进），到点也强制落在最终帧
       const timer = setTimeout(() => finish(true), duration + 150);
       // 动画结束必须 cancel 掉：否则 fill 会一直以结束帧覆盖之后 relayout/自动高度写入的行内样式
       anim.onfinish = () => finish(true);
       anim.oncancel = () => finish(false);
-    } catch (e) { el.classList.remove('no-trans'); }
+    } catch (e) { el.classList.remove('no-trans'); if (onDone) { try { onDone(); } catch {} } }
     C.animateWires(duration + 60);
   };
 

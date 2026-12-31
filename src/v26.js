@@ -331,8 +331,8 @@
     Z.Canvas.relayout();
     await Z.loadNode(node);
     Z.Canvas.relayout();
-    Z.Canvas.revealNodeIfOutside(node.id, { full: true });
-    Z.Canvas.animateOpen(node.id, null);
+    // v2.6.3：选集卡片同样先原地展开，完全展开后再平移画布带入视野
+    Z.Canvas.animateOpen(node.id, null, 300, () => { if (Z.node(node.id)) Z.Canvas.revealNodeIfOutside(node.id, { full: true }); });
     Z.Canvas.setSelectedCards(new Set([node.id]));
     Z.save(); Z.refreshSidebar && Z.refreshSidebar(); Z.updateEmpty && Z.updateEmpty();
     Z.toast('已新建选集「' + name + '」' + (seedItems && seedItems.length ? `（含 ${seedItems.length} 项）` : ''), 'ok');
@@ -711,7 +711,7 @@
       { title: '把所选条目加入选集…', cat: '编辑', keywords: 'collection add', run: () => Z.addSelectionToCollection() },
       { title: '显示 / 隐藏隐藏文件', cat: '显示', key: 'Ctrl+.', keywords: 'hidden dotfiles', run: () => Z.toggleHiddenFiles() },
       { title: '切换当前卡片缩略图视图', cat: '显示', keywords: 'thumbnail grid', run: () => { const n = Z.focusNode(); if (n) { n.thumbnailMode = !n.thumbnailMode; Z.Card.render(n); Z.Canvas.relayout(); Z.save(); } } },
-      { title: '添加 / 编辑当前卡片便签…', cat: '编辑', keywords: 'note memo sticky', run: () => { const n = Z.focusNode(); if (n && !n.isSearchCard && !n.isCollection) Z.openNote(n); } },
+      { title: '添加 / 编辑当前卡片便签…', cat: '编辑', keywords: 'note memo sticky', run: () => { const n = Z.focusNode(); if (n && !n.isSearchCard) Z.openNote(n); } },
     ];
     return [...base, ...extra];
   };
