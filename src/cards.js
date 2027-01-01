@@ -558,33 +558,158 @@
     input.addEventListener('dblclick', (ev) => ev.stopPropagation());
   });
 
-  Z.closeCard = (id) => {
-    const node = Z.node(id); if (!node) return;
-    if (Z.state.maximized === id) Z.Canvas.restoreMaximized(false);
-    // v2.6.3：关闭前先留一枚幽灵克隆，原地收起（真实卡片即时移除，收起的全部动画结束后再把画布平移回正）
-    const el = els.get(id);
-    const ghost = el && el.isConnected && el.style.display !== 'none' && Z.Canvas && Z.Canvas.makeGhost ? Z.Canvas.makeGhost(el) : null;
-    const parentNode = node.parentID ? Z.node(node.parentID) : null;
-    // 同时关闭其所有后代卡片
-    const toRemove = new Set([id]);
-    let grew = true;
-    while (grew) { grew = false; for (const n of Z.ws().nodes) if (n.parentID && toRemove.has(n.parentID) && !toRemove.has(n.id)) { toRemove.add(n.id); grew = true; } }
-    Z.ws().nodes = Z.ws().nodes.filter((n) => !toRemove.has(n.id));
-    for (const rid of toRemove) { Z.Card.destroy(rid); Z.state.cardData.delete(rid); Z.state.selectedCards.delete(rid); Z.Canvas.removeMini(rid); if (rid !== id) Z.state.maximized === rid && (Z.state.maximized = null); }
+  /* ---------------------------------- 关闭卡片（v2.6.4：可撤销 / 重做，支持批量与清空画布） ---------------------------------- */
+  const cardTitle = (node) => {
+    if (!node) return '';
+    if (node.isSearchCard) return node.searchQuery ? String(node.searchQuery) : '搜索';
+    if (node.isCollection) return node.name || '选集';
+    return Z.baseName(node.path) || node.path || '';
+  };
+  /** 关闭前快照：节点（含位置尺寸、父子、最小化）、原有顺序、选中与聚焦、视口，供统一撤销栈恢复 */
+  function makeClosedSnapshot(ws, closing, labelOverride) {
+    const items = [];
+    for (let i = 0; i < ws.nodes.length; i++) {
+      const n = ws.nodes[i];
+      if (closing.has(n.id)) items.push({ index: i, node: JSON.parse(JSON.stringify(n)) });
+    }
+    const singleTitle = items.length === 1 ? cardTitle(items[0].node) : null;
+    const label = labelOverride || (singleTitle ? `关闭“${singleTitle}”` : `关闭 ${items.length} 张卡片`);
+    return {
+      workspaceID: ws.id, items, label, singleTitle, count: items.length,
+      selectedNodeIDs: [...Z.state.selectedCards], focusedNodeID: Z.state.focusNodeId || null,
+      panX: ws.panX || 0, panY: ws.panY || 0, zoom: ws.zoom || 1,
+    };
+  }
+  /** 从关闭快照恢复卡片：按原顺序归位，保留位置（手动排布坐标）、父子关系、收放状态、选中聚焦与视口 */
+  async function restoreClosedCards(snapshot) {
+    const errors = [];
+    const ws = Z.ws();
+    if (!ws || ws.id !== snapshot.workspaceID) return { errors: ['该操作属于其他工作区，无法在当前画布恢复。'] };
+    if (Z.state.maximized) Z.Canvas.restoreMaximized(false);
+    const existingIDs = new Set(ws.nodes.map((n) => n.id));
+    const restored = [];
+    for (const item of snapshot.items.slice().sort((a, b) => a.index - b.index)) {
+      const node = item.node;
+      if (existingIDs.has(node.id)) continue;
+      // 搜索卡、压缩包内卡片、选集卡不依赖磁盘路径；普通目录卡磁盘上已不存在时跳过并提示
+      if (!node.isSearchCard && !node.archivePath && !node.isCollection && !(await api.exists(node.path))) {
+        errors.push(`“${cardTitle(node)}”已不存在，未能恢复卡片。`); continue;
+      }
+      restored.push(item);
+    }
+    if (!restored.length) return { errors };
+    ws.panX = snapshot.panX; ws.panY = snapshot.panY; ws.zoom = snapshot.zoom;
+    for (const item of restored) {
+      const idx = Math.max(0, Math.min(item.index, ws.nodes.length));
+      ws.nodes.splice(idx, 0, item.node);
+    }
+    const curIDs = new Set(ws.nodes.map((n) => n.id));
+    for (const item of restored) {
+      const node = item.node;
+      // 关闭动画尚未结束就撤销时可能残留旧视图，先回收再重建
+      Z.Card.destroy(node.id); Z.state.cardData.delete(node.id); Z.Canvas.removeMini(node.id);
+      Z.Card.create(node); Z.Card.render(node);
+    }
+    Z.state.selectedCards = new Set(snapshot.selectedNodeIDs.filter((id) => curIDs.has(id)));
+    if (snapshot.focusedNodeID && curIDs.has(snapshot.focusedNodeID)) Z.state.focusNodeId = snapshot.focusedNodeID;
+    for (const item of restored) {
+      const node = item.node;
+      if (!node.isCollection && !node.isSearchCard) await Z.loadNode(node, { quiet: true });
+    }
+    Z.Canvas.relayout();
+    Z.Card.refreshOpenedStates(); Z.Canvas.relayout();
+    Z.Canvas.setSelectedCards(Z.state.selectedCards);
+    // 恢复的卡片以轻量缩放淡入从原位长出
+    for (const item of restored) {
+      const el = Z.Card.els.get(item.node.id);
+      if (el && !item.node.minimized && !Z.Canvas.prefersReducedMotion()) {
+        try {
+          el.classList.add('no-trans');
+          const anim = el.animate([{ opacity: 0, transform: (el.style.transform || '') + ' scale(0.88)' }, { opacity: 1, transform: (el.style.transform || '') + ' scale(1)' }], { duration: 320, easing: 'cubic-bezier(.165,.84,.44,1)' });
+          anim.onfinish = anim.oncancel = () => el.classList.remove('no-trans');
+        } catch (e) { el.classList.remove('no-trans'); }
+      }
+    }
+    Z.save(); Z.refreshSidebar && Z.refreshSidebar(); Z.updateEmpty && Z.updateEmpty();
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
+    if (restored.length === 1) Z.toast(`已恢复“${cardTitle(restored[0].node)}”`, 'ok');
+    else Z.toast(`已恢复 ${restored.length} 张卡片`, 'ok');
+    return { errors };
+  }
+  /** 统一关闭入口：rootIDs 中存在的卡片（可连带全部后代）合并为一条可撤销记录；重做时复用但不重复记账 */
+  Z.closeCards = async (rootIDs, opts = {}) => {
+    const ws = Z.ws(); if (!ws) return 0;
+    const existing = new Set(ws.nodes.map((n) => n.id));
+    const closing = new Set((rootIDs || []).filter((id) => existing.has(id)));
+    if (!closing.size) return 0;
+    if (opts.descendants !== false) {
+      let grew = true;
+      while (grew) { grew = false; for (const n of ws.nodes) if (n.parentID && closing.has(n.parentID) && !closing.has(n.id)) { closing.add(n.id); grew = true; } }
+    }
+    const register = opts.register !== false;
+    const snapshot = makeClosedSnapshot(ws, closing, opts.labelOverride);
+    let focusParent = null;
+    if (closing.size === 1) { const only = ws.nodes.find((n) => closing.has(n.id)); if (only && only.parentID) focusParent = ws.nodes.find((n) => n.id === only.parentID) || null; }
+    if (Z.state.maximized && closing.has(Z.state.maximized)) Z.Canvas.restoreMaximized(false);
+    // v2.6.3：关闭前先留幽灵克隆，原地收起（真实卡片即时移除，收起的全部动画结束后再把画布平移回正）
+    const ghosts = [];
+    for (const nid of closing) {
+      const el = els.get(nid);
+      if (el && el.isConnected && el.style.display !== 'none' && Z.Canvas && Z.Canvas.makeGhost) { const g = Z.Canvas.makeGhost(el); if (g) ghosts.push(g); }
+    }
+    ws.nodes = ws.nodes.filter((n) => !closing.has(n.id));
+    for (const rid of closing) {
+      Z.Card.destroy(rid); Z.state.cardData.delete(rid); Z.state.selectedCards.delete(rid); Z.Canvas.removeMini(rid);
+      if (Z.state.maximized === rid) Z.state.maximized = null;
+      if (Z.state.focusNodeId === rid) Z.state.focusNodeId = null;
+    }
     Z.Canvas.relayout();
     Z.Card.refreshOpenedStates();
     Z.save(); Z.refreshSidebar && Z.refreshSidebar(); Z.updateEmpty && Z.updateEmpty();
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
+    if (register) {
+      Z.pushUndo({
+        label: snapshot.label, workspaceID: snapshot.workspaceID, customToast: true,
+        undo: () => restoreClosedCards(snapshot),
+        redo: () => Z.closeCards(snapshot.items.map((it) => it.node.id), { descendants: false, register: false, toast: false, labelOverride: snapshot.label }),
+      });
+    }
     const afterClose = () => {
       // 全部动画结束后：若父卡或剩余卡片被移出视野，再平移画布回正（纯平移，不改缩放）
       if (Z.state.maximized) return;
-      if (parentNode && Z.node(parentNode.id) && !parentNode.minimized) Z.Canvas.revealNodeIfOutside(parentNode.id, { full: false });
-      else if (Z.Canvas && Z.Canvas.revealNodeIfOutside && Z.ws().nodes.length) { const first = Z.ws().nodes.find((n) => !n.minimized); if (first) Z.Canvas.revealNodeIfOutside(first.id, { full: false }); }
+      if (focusParent && Z.node(focusParent.id) && !focusParent.minimized) Z.Canvas.revealNodeIfOutside(focusParent.id, { full: false });
+      else if (Z.Canvas && Z.Canvas.revealNodeIfOutside && ws.nodes.length) { const first = ws.nodes.find((n) => !n.minimized); if (first) Z.Canvas.revealNodeIfOutside(first.id, { full: false }); }
       if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
     };
-    if (ghost) {
-      const r = { left: parseFloat(ghost.style.left) || 0, top: parseFloat(ghost.style.top) || 0, width: ghost.offsetWidth || 1, height: ghost.offsetHeight || 1 };
-      // 原地收起：以卡片左缘中点为锚点缩拢淡出
-      Z.Canvas.animateGhost(ghost, { left: r.left + r.width * 0.12, top: r.top + r.height * 0.42, width: r.width * 0.76, height: r.height * 0.16 }, { duration: 220, endOpacity: 0, onDone: afterClose });
+    if (ghosts.length) {
+      let left = ghosts.length;
+      const doneOne = () => { if (--left === 0) afterClose(); };
+      for (const ghost of ghosts) {
+        const r = { left: parseFloat(ghost.style.left) || 0, top: parseFloat(ghost.style.top) || 0, width: ghost.offsetWidth || 1, height: ghost.offsetHeight || 1 };
+        Z.Canvas.animateGhost(ghost, { left: r.left + r.width * 0.12, top: r.top + r.height * 0.42, width: r.width * 0.76, height: r.height * 0.16 }, { duration: 220, endOpacity: 0, onDone: doneOne });
+      }
     } else { setTimeout(afterClose, 0); }
+    if (opts.toast !== false && !Z._closeBatchSilent) {
+      // 关闭后底部提示条约 5 秒「已关闭“X” 撤销」，点击直接回退栈顶一步（不受输入框焦点影响）
+      const text = snapshot.singleTitle ? `已关闭“${snapshot.singleTitle}”` : `已关闭 ${snapshot.count} 张卡片`;
+      Z.toast(text, '', 5000, { actionLabel: '撤销', onAction: () => { Z.dismissActionToast(); Z.undoFromToast && Z.undoFromToast(); } });
+    }
+    return closing.size;
+  };
+  Z.closeCard = (id) => { return Z.closeCards([id], { descendants: true, register: true, toast: true }); };
+  /** 清空画布：整批卡片合并为一条可撤销记录 */
+  Z.closeAllCards = (opts = {}) => {
+    const ws = Z.ws(); if (!ws || !ws.nodes.length) return 0;
+    return Z.closeCards(ws.nodes.map((n) => n.id), Object.assign({ descendants: false, register: true, toast: true, labelOverride: '清空画布' }, opts));
+  };
+  /** 提示条上的「撤销」：直接回退撤销栈顶一步 */
+  Z.undoFromToast = async () => {
+    const e = Z.state.undoStack.pop();
+    if (!e) { Z.toast('没有可撤销的操作'); return; }
+    try {
+      const res = await e.undo(); Z.state.redoStack.push(e);
+      if (res && res.errors && res.errors.length) Z.toast(res.errors.join('；'), 'err', 3600);
+    } catch (err) { Z.state.undoStack.push(e); Z.toast('撤销失败：' + (err.message || err), 'err'); }
+    Z.refreshToolbar && Z.refreshToolbar();
   };
 })();

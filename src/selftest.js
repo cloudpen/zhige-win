@@ -179,7 +179,7 @@
       const subPath = Z.joinPath(dir, 'sub');
       // 16. 题诗 / 版本
       pass('题诗与原版一致（四言）', /层屉既启，摊卷以披/.test(Z.POEM) && /枝格相交，一脉相随/.test(Z.POEM) && !/从层层抽屉里/.test(Z.POEM));
-      pass('版本号对齐原版 2.6.3', String(Z.state.info.version) === '2.6.3', 'ver=' + Z.state.info.version);
+      pass('版本号对齐原版 2.6.4', String(Z.state.info.version) === '2.6.4', 'ver=' + Z.state.info.version);
       // 17. 宣纸配色
       Z.ws().cardPalette = 'xuanPaper'; Z.applyThemeAll();
       const xuanBg = document.getElementById('canvas').style.backgroundColor;
@@ -491,6 +491,100 @@
         Z.Canvas.restoreMinimized(rootNode.id); await wait(320);
         const unminOk = !rootNode.minimized && Z.Card.els.get(rootNode.id).style.display !== 'none' && !Z.Canvas.minis.has(rootNode.id);
         pass('卡片最大化 / 还原、最小化 / 恢复在过渡动画后状态与显示正确', maxOk && restOk && minOk && unminOk, `${maxOk},${restOk},${minOk},${unminOk}`);
+
+        // ================= 34. v2.6.4：卡片关闭撤销、最小化联动子卡片、状态栏路径分段定位、最近操作菜单 =================
+        const SB = Z.StatusBar;
+        const cps = SB.componentPaths('C:\\Users\\a\\b', ['本地磁盘 (C:)', 'Users', 'a', 'b']);
+        const cpsVirtual = SB.componentPaths('虚拟选集', ['虚拟选集', 'x']);
+        pass('v2.6.4 状态栏：路径分段与磁盘路径一一对应，虚拟路径无定位目标', JSON.stringify(cps) === JSON.stringify(['C:\\', 'C:\\Users', 'C:\\Users\\a', 'C:\\Users\\a\\b']) && cpsVirtual.length === 2 && cpsVirtual.join('') === '', JSON.stringify(cps));
+        const ch1 = Z.pathDirectoryChain(dir + '\\segA', dir + '\\segA\\segB\\f.txt');
+        const ch2 = Z.pathDirectoryChain(dir + '\\segA', dir + '\\other\\f.txt');
+        pass('v2.6.4 目录链：沿当前显示路径生成，显示路径不在目标之下时只定位目标', ch1.length === 2 && Z.samePath(ch1[0], dir + '\\segA') && Z.samePath(ch1[1], dir + '\\segA\\segB') && ch2.length === 1, `ch1=${ch1.length} ch2=${ch2.length}`);
+        await mkNamed(dir, 'segA'); const segA = dir + '\\segA'; await api.mkdir(segA);
+        await mkNamed(segA, 'segB'); const segB = segA + '\\segB'; await api.mkdir(segB);
+        const nA = await Z.openChild(rootNode, segA); await wait(80);
+        const nB = await Z.openChild(nA, segB); await wait(80);
+        Z.Canvas.setSelectedCards(new Set([nB.id])); SB.refresh(); await wait(30);
+        const segs = [...document.querySelectorAll('.sbar-path .sbar-seg.clickable')];
+        const segRoot = segs.find((s) => Z.samePath(s.dataset.path, dir));
+        if (segRoot) segRoot.click(); await wait(150);
+        pass('v2.6.4 状态栏路径分段点击：定位到已打开的上级目录卡片', !!segRoot && Z.state.selectedCards.has(rootNode.id), `segs=${segs.length} sel=${[...Z.state.selectedCards].join(',')}`);
+        Z.closeCard(nB.id); await wait(380);
+        const closedB = !Z.node(nB.id);
+        Z.Canvas.setSelectedCards(new Set([rootNode.id])); Z.state.undoStack = []; Z.state.redoStack = [];
+        await Z.focusPathSegment(segA, segB); await wait(460);
+        const reB = Z.ws().nodes.find((n) => !n.isSearchCard && Z.samePath(n.path, segB));
+        pass('v2.6.4 路径分段定位：缺失的下级目录按显示路径逐级补全并聚焦所点分段', closedB && !!reB && reB.parentID === nA.id && Z.state.selectedCards.has(nA.id) && !!Z.ws().nodes.find((n) => !n.isSearchCard && Z.samePath(n.path, segA)), `closed=${closedB} reB=${!!reB} sel=${[...Z.state.selectedCards].join(',')}`);
+        Z.closeCards([nA.id]); await wait(300); Z.state.undoStack = []; Z.state.redoStack = [];
+
+        // 关闭卡片 → 提示条「撤销」→ 重做 → 撤销
+        await mkNamed(dir, '撤销卡'); const undoDir = dir + '\\撤销卡'; await api.mkdir(undoDir);
+        const cu = await Z.openChild(rootNode, undoDir); await wait(80);
+        Z.state.undoStack = []; Z.state.redoStack = [];
+        Z.closeCards([cu.id]); await wait(30);
+        const toastEls = [...document.querySelectorAll('.toast.has-action')]; const toastEl = toastEls[toastEls.length - 1];
+        const closeOk = !Z.node(cu.id) && Z.undoLabel() === '关闭“撤销卡”' && !!toastEl && toastEl.textContent.includes('已关闭“撤销卡”') && !!toastEl.querySelector('.toast-btn');
+        const histBefore = Z.undoHistory().map((x) => x.label);
+        Z.v264.showHistory('undo'); await wait(50);
+        const menuText = [...document.querySelectorAll('.menu .menu-item')].map((x) => x.textContent).join('|');
+        Z.menu.close();
+        pass('v2.6.4 撤销按钮「最近操作」菜单：列出可撤销操作与使用说明', histBefore.length === 1 && histBefore[0] === '关闭“撤销卡”' && /最近操作/.test(menuText) && /点击某项，撤销该操作/.test(menuText), menuText.slice(0, 100));
+        await Z.undoFromToast(); await wait(100);
+        const undoOk = !!Z.node(cu.id) && Z.samePath(Z.node(cu.id).path, undoDir) && Z.state.redoStack.length === 1 && Z.state.undoStack.length === 0;
+        pass('v2.6.4 关闭卡片接入统一撤销栈：提示条带「撤销」，点击一步恢复并转入重做栈', closeOk && undoOk, `close=${closeOk} undo=${undoOk} node=${!Z.node(cu.id)} label=${Z.undoLabel()} toast=${!!toastEl} txt=${toastEl && toastEl.textContent} btn=${!!(toastEl && toastEl.querySelector('.toast-btn'))}`);
+        await Z.doRedo(); await wait(80);
+        const redoOk = !Z.node(cu.id) && Z.state.undoStack.length === 1 && Z.state.undoStack[0].label === '关闭“撤销卡”';
+        await Z.doUndo(); await wait(100);
+        pass('v2.6.4 重做关闭卡片不重复记账，再次撤销可恢复', redoOk && !!Z.node(cu.id) && Z.samePath(Z.node(cu.id).path, undoDir), `redo=${redoOk}`);
+
+        // 磁盘上已不存在的目录：恢复时跳过并报错
+        Z.closeCards([cu.id]); await wait(30);
+        await api.trashPut([undoDir]); await api.trashEmpty();
+        const missEntry = Z.state.undoStack[Z.state.undoStack.length - 1];
+        Z.state.undoStack.pop(); Z.state.redoStack = [];
+        const missRes = await missEntry.undo();
+        pass('v2.6.4 恢复关闭的卡片：原目录已不存在时跳过并提示', !Z.node(cu.id) && missRes && missRes.errors && missRes.errors.some((e) => e.includes('已不存在')), JSON.stringify(missRes && missRes.errors));
+
+        // 批量关闭合并为一条记录，撤销后按原顺序归位
+        Z.state.undoStack = []; Z.state.redoStack = [];
+        await mkNamed(dir, '批A'); const ba = dir + '\\批A'; await api.mkdir(ba);
+        await mkNamed(dir, '批B'); const bb = dir + '\\批B'; await api.mkdir(bb);
+        const na = await Z.openChild(rootNode, ba); await wait(60);
+        const nb = await Z.openChild(rootNode, bb); await wait(60);
+        const orderBefore = Z.ws().nodes.filter((n) => n.parentID === rootNode.id).map((n) => n.id);
+        Z.closeCards([na.id, nb.id]); await wait(30);
+        const batchLabel = Z.undoLabel();
+        await Z.doUndo(); await wait(240);
+        const orderAfter = Z.ws().nodes.filter((n) => n.parentID === rootNode.id).map((n) => n.id);
+        pass('v2.6.4 批量关闭卡片合并为一条「关闭 N 张卡片」，撤销后按原顺序归位', batchLabel === '关闭 2 张卡片' && JSON.stringify(orderBefore) === JSON.stringify(orderAfter) && !!Z.node(na.id) && !!Z.node(nb.id), `label=${batchLabel} same=${JSON.stringify(orderBefore) === JSON.stringify(orderAfter)}`);
+
+        // 最小化联动子卡片（设置开关）
+        Z.state.collection.minimizeIncludesSubcards = true;
+        const pnode = Z.node(rootNode.id), cnode = Z.ws().nodes.find((n) => n.parentID === pnode.id && !n.isSearchCard);
+        Z.Canvas.minimize(pnode.id); await wait(60);
+        const bothMin = pnode.minimized && cnode.minimized && Z.Canvas.minis.has(pnode.id) && Z.Canvas.minis.has(cnode.id);
+        Z.Canvas.restoreMinimized(pnode.id); await wait(380);
+        const bothBack = !pnode.minimized && !cnode.minimized && !Z.Canvas.minis.has(pnode.id) && !Z.Canvas.minis.has(cnode.id);
+        pass('v2.6.4 最小化联动：开启后子卡片随父卡片一并收起为图标，点击图标一并还原', bothMin && bothBack, `min=${bothMin} back=${bothBack}`);
+        Z.state.collection.minimizeIncludesSubcards = false;
+        Z.Canvas.minimize(pnode.id); await wait(40);
+        const onlyParent = pnode.minimized && !cnode.minimized && !Z.Canvas.minis.has(cnode.id);
+        Z.Canvas.restoreMinimized(pnode.id); await wait(340);
+        pass('v2.6.4 最小化联动：关闭时只作用于当前卡片', onlyParent && !pnode.minimized && !cnode.minimized, `only=${onlyParent}`);
+
+        // 清空画布：整批卡片合并为一条「清空画布」，撤销后全部恢复
+        const idsBefore = Z.ws().nodes.map((n) => n.id);
+        await Z.closeAllCards(); await wait(40);
+        const clearedOk = Z.ws().nodes.length === 0 && Z.undoLabel() === '清空画布';
+        await Z.doUndo(); await wait(Math.max(500, idsBefore.length * 90));
+        const idsAfter = Z.ws().nodes.map((n) => n.id);
+        pass('v2.6.4 清空画布接入撤销栈：一次撤销恢复全部卡片与原顺序', clearedOk && idsAfter.length === idsBefore.length && idsAfter.join(',') === idsBefore.join(','), `before=${idsBefore.length} after=${idsAfter.length}`);
+        // 工作区切换 / 快照恢复时清理绑定条目
+        Z.closeCards([Z.ws().nodes.find((n) => n.parentID === rootNode.id).id]); await wait(30);
+        const hadBound = Z.state.undoStack.some((e) => e.workspaceID === Z.ws().id);
+        Z.removeUndoForWorkspace(Z.ws().id);
+        const leftBound = [...Z.state.undoStack, ...Z.state.redoStack].filter((e) => e.workspaceID === Z.ws().id).length;
+        pass('v2.6.4 工作区绑定清理：切换 / 快照前移除属于该工作区的关闭记录', hadBound && leftBound === 0, `had=${hadBound} left=${leftBound}`);
       }
       // 16. 清理
       for (const x of [...Z.ws().nodes]) Z.closeCard(x.id);

@@ -84,30 +84,50 @@
       const sel = [...d.selected].map((p) => Z.Card.entryFor(n, p)).filter(Boolean);
       if (sel.length === 1) {
         const e = sel[0];
-        return { crumbs: SB.crumbs(e.path), trailing: e.missing ? '原位置已失效' : '', fullPath: e.path, stats: e.missing ? '' : SB.selectionText([e]) };
+        return { crumbs: SB.crumbs(e.path), componentPaths: SB.componentPaths(e.path, SB.crumbs(e.path)), displayPath: e.path, trailing: e.missing ? '原位置已失效' : '', fullPath: e.path, stats: e.missing ? '' : SB.selectionText([e]) };
       }
-      return { crumbs: ['虚拟选集', `${n.name || '选集'} · ${(n.items || []).length} 项`], trailing: '', fullPath: `虚拟选集：${n.name || '选集'}`, stats: '' };
+      return { crumbs: ['虚拟选集', `${n.name || '选集'} · ${(n.items || []).length} 项`], componentPaths: [], displayPath: null, trailing: '', fullPath: `虚拟选集：${n.name || '选集'}`, stats: '' };
     }
     const d = Z.getData(n.id);
     const sel = [...d.selected].map((p) => Z.Card.entryFor(n, p)).filter(Boolean);
     if (sel.length >= 1) {
-      return { crumbs: SB.crumbs(sel[0].path), trailing: sel.length > 1 ? `等 ${sel.length - 1} 项` : '', fullPath: sel[0].path, stats: SB.selectionText(sel) };
+      return { crumbs: SB.crumbs(sel[0].path), componentPaths: SB.componentPaths(sel[0].path, SB.crumbs(sel[0].path)), displayPath: sel[0].path, trailing: sel.length > 1 ? `等 ${sel.length - 1} 项` : '', fullPath: sel[0].path, stats: SB.selectionText(sel) };
     }
     if (n.isSearchCard) {
-      return { crumbs: ['搜索结果', n.searchQuery || ''], trailing: '', fullPath: `搜索结果：${n.searchQuery || ''}`, stats: '' };
+      return { crumbs: ['搜索结果', n.searchQuery || ''], componentPaths: [], displayPath: null, trailing: '', fullPath: `搜索结果：${n.searchQuery || ''}`, stats: '' };
     }
-    if (n.archivePath) return { crumbs: SB.crumbs(n.archivePath), trailing: '', fullPath: n.archivePath, stats: '' };
+    if (n.archivePath) return { crumbs: SB.crumbs(n.archivePath), componentPaths: SB.componentPaths(n.archivePath, SB.crumbs(n.archivePath)), displayPath: n.archivePath, trailing: '', fullPath: n.archivePath, stats: '' };
     const total = d.entries.filter((e) => !e.hidden || d.includeHidden || Z.showHidden()).length;
     const size = SB.sizeOf(n.path);
-    return { crumbs: SB.crumbs(n.path), trailing: '', fullPath: n.path, stats: SB.folderText(total, size) };
+    const cr = SB.crumbs(n.path);
+    return { crumbs: cr, componentPaths: SB.componentPaths(n.path, cr), displayPath: n.path, trailing: '', fullPath: n.path, stats: SB.folderText(total, size) };
+  };
+  /** v2.6.4：面包屑各分段对应的磁盘路径（与 crumbs 一一对应；虚拟路径或对不上时为空串），供点击定位 */
+  SB.componentPaths = (displayPath, components) => {
+    const empty = Array.from({ length: (components || []).length }, () => '');
+    if (!displayPath) return empty;
+    const std = String(displayPath).replace(/\//g, '\\').replace(/\\+$/, '');
+    const m = /^([A-Za-z]):\\(.*)$/.exec(std);
+    if (!m) return empty;
+    const result = [m[1].toUpperCase() + ':\\'];
+    let cur = result[0];
+    const parts = m[2].split('\\').filter(Boolean);
+    for (const p of parts) { cur = cur.endsWith('\\') ? cur + p : cur + '\\' + p; result.push(cur); }
+    if (result.length !== (components || []).length) return empty;
+    return result;
   };
   SB.renderLeft = (info) => {
     const el = SB.el; if (!el) return;
     const pathEl = el.querySelector('.sbar-path'); if (!pathEl) return;
     if (!info || !info.crumbs || !info.crumbs.length) { pathEl.innerHTML = ''; return; }
+    const cps = info.componentPaths || [];
     pathEl.innerHTML = info.crumbs.map((c, i) => {
       const last = i === info.crumbs.length - 1;
-      return (i > 0 ? '<span class="sbar-sep">&gt;</span>' : '') + `<span class="${last ? 'sbar-last' : ''}">${Z.esc(c)}</span>`;
+      const p = cps[i] || '';
+      const seg = p
+        ? `<span class="sbar-seg clickable${last ? ' sbar-last' : ''}" data-path="${Z.esc(p)}" title="点击定位到该目录：${Z.esc(p)}">${Z.esc(c)}</span>`
+        : `<span class="${last ? 'sbar-last' : ''}">${Z.esc(c)}</span>`;
+      return (i > 0 ? '<span class="sbar-sep">&gt;</span>' : '') + seg;
     }).join('') + (info.trailing ? `<span class="sbar-tag">${Z.esc(info.trailing)}</span>` : '');
     pathEl.title = info.fullPath || '';
   };

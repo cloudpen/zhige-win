@@ -539,6 +539,12 @@ textarea.text-input { height: auto; padding: 8px 10px; resize: vertical; min-hei
 .sbar-path .sbar-sep { color: var(--fg2); opacity: .55; margin: 0 5px; }
 .sbar-path .sbar-last { color: var(--fg); font-weight: 600; }
 .sbar-path .sbar-tag { opacity: .8; margin-left: 6px; }
+.sbar-path .sbar-seg.clickable { cursor: pointer; border-radius: 4px; padding: 1px 3px; margin: 0 -3px; transition: background .12s, color .12s; }
+.sbar-path .sbar-seg.clickable:hover { background: var(--hover, rgba(127,127,127,.16)); color: var(--accent, #3f7bd6); text-decoration: underline; }
+.toast.has-action { padding-right: 8px; }
+.toast-btn { border: 1px solid var(--line); background: var(--hover, rgba(127,127,127,.12)); color: var(--accent, #3f7bd6); font: inherit; font-weight: 600; border-radius: 7px; padding: 3px 10px; cursor: pointer; margin-left: 4px; }
+.toast-btn:hover { background: var(--accent, #3f7bd6); color: #fff; border-color: transparent; }
+.tb-btn.tb-pressing { background: var(--hover, rgba(127,127,127,.18)); transform: scale(.94); }
 .sbar-right { flex: none; display: flex; align-items: center; gap: 10px; max-width: 60%; min-width: 0; }
 .sbar-stats { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .sbar-stats.progress { color: var(--fg); }

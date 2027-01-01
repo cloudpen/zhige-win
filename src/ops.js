@@ -34,6 +34,8 @@
     // v2.6.3 新增：底部状态栏（显示菜单 → 显示状态栏）与行首复选框多选（设置 → 通用）
     statusBarVisible: true,
     checkboxSelection: true,
+    // v2.6.4 新增：最小化及还原应用到分枝上的子卡片（设置 → 画布与快照，默认关闭）
+    minimizeIncludesSubcards: false,
   });
   // 隐藏文件全局开关
   Z.showHidden = () => !!(Z.state.collection && Z.state.collection.showHiddenFiles);
@@ -54,15 +56,28 @@
   Z.saveNow = () => { try { Z.ws().updatedAt = Date.now(); return api.saveStore(Z.state.collection); } catch (e) { return null; } };
 
   /* ---------------------------------- 提示 ---------------------------------- */
-  Z.toast = (msg, kind, ms) => {
+  /** v2.6.4：支持带操作按钮的提示条（如关闭卡片后的「已关闭“X” 撤销」，约 5 秒后自动隐去） */
+  Z.toast = (msg, kind, ms, opts) => {
     const wrap = Z.ui.toastWrap || document.getElementById('toast-wrap');
     if (!wrap) return;
     const el = document.createElement('div');
-    el.className = 'toast ' + (kind || '');
-    el.innerHTML = (kind === 'ok' ? Z.icon('check', 15) : '') + `<span>${Z.esc(msg)}</span>`;
+    el.className = 'toast ' + (kind || '') + (opts && opts.actionLabel ? ' has-action' : '');
+    el.innerHTML = (kind === 'ok' ? Z.icon('check', 15) : '') + `<span>${Z.esc(msg)}</span>` + (opts && opts.actionLabel ? `<button class="toast-btn" type="button">${Z.esc(opts.actionLabel)}</button>` : '');
     wrap.appendChild(el);
-    setTimeout(() => { el.style.transition = 'opacity .25s, transform .25s'; el.style.opacity = '0'; el.style.transform = 'translateY(6px)'; setTimeout(() => el.remove(), 280); }, ms || 2400);
+    let timer = 0;
+    const dismiss = () => { clearTimeout(timer); el.style.transition = 'opacity .25s, transform .25s'; el.style.opacity = '0'; el.style.transform = 'translateY(6px)'; setTimeout(() => el.remove(), 280); };
+    if (opts && opts.actionLabel) {
+      el.querySelector('.toast-btn').addEventListener('click', (ev) => {
+        ev.stopPropagation(); dismiss();
+        if (opts.onAction) { try { opts.onAction(); } catch (e) { console.warn(e); } }
+      });
+      if (Z._actionToasts) Z._actionToasts.forEach((t) => t()); Z._actionToasts = [el];
+      el._dismiss = dismiss;
+    }
+    timer = setTimeout(dismiss, ms || 2400);
   };
+  /** 关闭带操作按钮的提示条（撤销栈变化后避免「撤销」按钮指向了别的操作） */
+  Z.dismissActionToast = () => { for (const el of [...document.querySelectorAll('.toast.has-action')]) { try { el._dismiss ? el._dismiss() : el.remove(); } catch {} } if (Z._actionToasts) Z._actionToasts = []; };
 
   /* ---------------------------------- 排序与过滤 ---------------------------------- */
   Z.sortEntries = (entries, field, asc) => {
@@ -97,20 +112,72 @@
   Z.undoLabel = () => (Z.state.undoStack.length ? Z.state.undoStack[Z.state.undoStack.length - 1].label : '');
   Z.redoLabel = () => (Z.state.redoStack.length ? Z.state.redoStack[Z.state.redoStack.length - 1].label : '');
   Z.doUndo = async () => {
+    Z.dismissActionToast && Z.dismissActionToast();
     const e = Z.state.undoStack.pop();
     if (!e) { Z.toast('没有可撤销的操作'); return; }
-    try { await e.undo(); Z.state.redoStack.push(e); Z.toast('已撤销：' + e.label, 'ok'); }
+    try {
+      const res = await e.undo(); Z.state.redoStack.push(e);
+      if (!e.customToast) {
+        if (res && res.errors && res.errors.length) Z.toast(res.errors.join('；'), 'err', 3600);
+        else Z.toast('已撤销：' + e.label, 'ok');
+      }
+    }
     catch (err) { Z.state.undoStack.push(e); Z.toast('撤销失败：' + (err.message || err), 'err'); }
     Z.refreshToolbar && Z.refreshToolbar();
   };
   Z.doRedo = async () => {
+    Z.dismissActionToast && Z.dismissActionToast();
     const e = Z.state.redoStack.pop();
     if (!e) { Z.toast('没有可重做的操作'); return; }
-    try { await e.redo(); Z.state.undoStack.push(e); Z.toast('已重做：' + e.label, 'ok'); }
+    try { const res = await e.redo(); Z.state.undoStack.push(e); if (!e.customToast) Z.toast('已重做：' + e.label, 'ok'); }
     catch (err) { Z.state.redoStack.push(e); Z.toast('重做失败：' + (err.message || err), 'err'); }
     Z.refreshToolbar && Z.refreshToolbar();
   };
   Z.push = (entry) => { Z.state.undoStack.push(entry); Z.state.redoStack = []; if (Z.state.undoStack.length > 100) Z.state.undoStack.shift(); Z.refreshToolbar && Z.refreshToolbar(); };
+  /** v2.6.4：可撤销操作列表（最新在前），供工具栏撤销按钮长按 / 右键的「最近操作」菜单使用 */
+  Z.undoHistory = () => Z.state.undoStack.map((e, i) => ({ index: i, label: e.label })).reverse();
+  /** v2.6.4：一次退到指定位置（含该条及其后的全部操作），返回按执行顺序排列的条目（最新在前） */
+  Z.undoDownTo = async (targetIndex) => {
+    const stack = Z.state.undoStack;
+    if (typeof targetIndex !== 'number' || targetIndex < 0 || targetIndex >= stack.length) return [];
+    const entries = [], errors = [];
+    while (stack.length > targetIndex) {
+      const e = stack.pop(); Z.state.redoStack.push(e); entries.push(e);
+    }
+    for (const e of entries) {
+      try { const r = await e.undo(); if (r && r.errors && r.errors.length) errors.push(...r.errors); }
+      catch (err) { errors.push(String((err && err.message) || err)); }
+    }
+    if (errors.length) Z.toast([...new Set(errors)].join('；'), 'err', 3600);
+    Z.refreshToolbar && Z.refreshToolbar();
+    return entries;
+  };
+  /** v2.6.4：可重做操作列表（下一步重做在前），供工具栏重做按钮长按 / 右键的「最近操作」菜单使用 */
+  Z.redoHistory = () => Z.state.redoStack.map((e, i) => ({ index: i, label: e.label })).reverse();
+  /** v2.6.4：一次重做回指定位置（含该条及其后的全部操作） */
+  Z.redoDownTo = async (targetIndex) => {
+    const stack = Z.state.redoStack;
+    if (typeof targetIndex !== 'number' || targetIndex < 0 || targetIndex >= stack.length) return [];
+    const entries = [], errors = [];
+    while (stack.length > targetIndex) {
+      const e = stack.pop(); Z.state.undoStack.push(e); entries.push(e);
+    }
+    for (const e of entries) {
+      try { const r = await e.redo(); if (r && r.errors && r.errors.length) errors.push(...r.errors); }
+      catch (err) { errors.push(String((err && err.message) || err)); }
+    }
+    if (errors.length) Z.toast([...new Set(errors)].join('；'), 'err', 3600);
+    Z.refreshToolbar && Z.refreshToolbar();
+    return entries;
+  };
+  /** v2.6.4：清理绑定到指定工作区的撤销/重做条目（关闭的是哪张卡片只属于那个工作区） */
+  Z.removeUndoForWorkspace = (wsId) => {
+    if (!wsId) return;
+    const before = Z.state.undoStack.length + Z.state.redoStack.length;
+    Z.state.undoStack = Z.state.undoStack.filter((e) => e.workspaceID !== wsId);
+    Z.state.redoStack = Z.state.redoStack.filter((e) => e.workspaceID !== wsId);
+    if (Z.state.undoStack.length + Z.state.redoStack.length !== before) Z.refreshToolbar && Z.refreshToolbar();
+  };
 
   /* ---------------------------------- 操作记录 ---------------------------------- */
   Z.log = (type, detail, extra) => {

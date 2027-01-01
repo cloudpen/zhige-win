@@ -14,8 +14,9 @@
   };
   Z.refreshToolbar = () => {
     const u = document.getElementById('tb-undo'), r = document.getElementById('tb-redo');
-    if (u) { u.disabled = !st.undoStack.length; u.title = st.undoStack.length ? `撤销：${Z.undoLabel()}（Ctrl+Z）` : '撤销（Ctrl+Z）'; }
-    if (r) { r.disabled = !st.redoStack.length; r.title = st.redoStack.length ? `重做：${Z.redoLabel()}（Ctrl+Shift+Z）` : '重做（Ctrl+Shift+Z）'; }
+    // v2.6.4：悬停显示最近一步的撤销/重做记录（长按或右键可查看最近操作列表）
+    if (u) { u.disabled = !st.undoStack.length; const lb = Z.undoLabel(); u.title = st.undoStack.length ? (lb ? `撤销：${lb}（Ctrl+Z）\n长按或右键查看最近操作` : '撤销（Ctrl+Z）\n长按或右键查看最近操作') : '撤销（Ctrl+Z）'; }
+    if (r) { r.disabled = !st.redoStack.length; const lb = Z.redoLabel(); r.title = st.redoStack.length ? (lb ? `重做：${lb}（Ctrl+Shift+Z）\n长按或右键查看最近操作` : '重做（Ctrl+Shift+Z）\n长按或右键查看最近操作') : '重做（Ctrl+Shift+Z）'; }
     const zl = document.getElementById('zoom-label'); if (zl) zl.textContent = Math.round((ws().zoom || 1) * 100) + '%';
     const sb = document.getElementById('tb-sidebar'); sb && sb.classList.toggle('on', !!st.collection.sidebarVisible);
     const sm = document.getElementById('tb-select'); sm && sm.classList.toggle('on', !!st.selectionMode);
@@ -219,7 +220,10 @@
   Z.switchWorkspace = async (i) => {
     if (i === st.activeIndex || !st.collection.workspaces[i]) return;
     await Z.saveNow();
+    const prevWS = ws() ? ws().id : null;
     st.collection.activeIndex = i; st.activeIndex = i;
+    // v2.6.4：撤销/重做记录不跨工作区，切换后清理绑定到其他工作区的条目（含关闭卡片等带快照的记录）
+    if (prevWS && prevWS !== ws().id && Z.removeUndoForWorkspace) { Z.removeUndoForWorkspace(prevWS); Z.removeUndoForWorkspace(null); }
     // 清空当前画布 DOM
     for (const id of [...Z.Card.els.keys()]) Z.Card.destroy(id);
     for (const id of [...Z.Canvas.minis.keys()]) Z.Canvas.removeMini(id);
@@ -230,6 +234,7 @@
     await Promise.all(ws().nodes.map((n) => Z.loadNode(n, { quiet: true })));
     Z.Canvas.relayout(); Z.Card.refreshOpenedStates();
     Z.refreshSidebar(); Z.refreshToolbar(); Z.updateEmpty(); Z.save();
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
   };
   Z.createWorkspace = async () => {
     const name = await Z.prompt({ title: '新建工作区', label: '工作区名称', value: `工作区 ${st.collection.workspaces.length + 1}`, okText: '创建' });
@@ -247,7 +252,7 @@
   };
   Z.deleteWorkspace = async (i) => {
     const target = st.collection.workspaces[i]; if (!target) return;
-    if (st.collection.workspaces.length === 1) { const ok = await Z.confirm({ title: '清空工作区', message: '这是最后一个工作区，将清空画布上的全部卡片（不会删除磁盘文件）。', okText: '清空', danger: true }); if (!ok) return; ws().nodes = []; await Z.switchWorkspace(0).catch(() => {}); for (const id of [...Z.Card.els.keys()]) Z.Card.destroy(id); Z.Canvas.relayout(); Z.updateEmpty(); Z.save(); Z.refreshSidebar(); return; }
+    if (st.collection.workspaces.length === 1) { const ok = await Z.confirm({ title: '清空工作区', message: '这是最后一个工作区，将清空画布上的全部卡片（不会删除磁盘文件）。', okText: '清空', danger: true }); if (!ok) return; ws().nodes = []; await Z.switchWorkspace(0).catch(() => {}); for (const id of [...Z.Card.els.keys()]) Z.Card.destroy(id); Z.removeUndoForWorkspace && Z.removeUndoForWorkspace(ws().id); Z.Canvas.relayout(); Z.updateEmpty(); Z.save(); Z.refreshSidebar(); Z.refreshToolbar(); if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh(); return; }
     const ok = await Z.confirm({ title: '删除工作区', message: `将删除工作区「${Z.esc(target.name)}」及其画布配置（不会删除磁盘文件）。`, okText: '删除', danger: true });
     if (!ok) return;
     st.collection.workspaces.splice(i, 1);
@@ -272,11 +277,13 @@
     for (const cid of [...Z.Card.els.keys()]) Z.Card.destroy(cid);
     for (const cid of [...Z.Canvas.minis.keys()]) Z.Canvas.removeMini(cid);
     st.cardData.clear(); st.selectedCards.clear();
+    if (Z.removeUndoForWorkspace) Z.removeUndoForWorkspace(w.id);
     const valid = new Set((await api.info()).drives.map((d) => d.root.toLowerCase()));
     w.nodes = JSON.parse(JSON.stringify(snap.nodes)); w.panX = snap.panX; w.panY = snap.panY; w.zoom = snap.zoom; w.layoutMode = snap.layoutMode;
     Z.Canvas.relayout();
     await Promise.all(w.nodes.map((n) => Z.loadNode(n, { quiet: true })));
-    Z.Canvas.relayout(); Z.Card.refreshOpenedStates(); Z.save(); Z.refreshSidebar(); Z.updateEmpty();
+    Z.Canvas.relayout(); Z.Card.refreshOpenedStates(); Z.save(); Z.refreshSidebar(); Z.updateEmpty(); Z.refreshToolbar();
+    if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
     Z.toast('已恢复快照「' + snap.name + '」', 'ok');
   };
   Z.deleteSnapshot = async (id) => {
@@ -476,8 +483,9 @@
     document.getElementById('tb-sidebar').addEventListener('click', () => Z.toggleSidebar());
     document.getElementById('tb-layout').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); Z.menu.show(r.left, r.bottom + 4, Z.layoutMenu()); });
     document.getElementById('tb-tidy').addEventListener('click', () => Z.Canvas.tidyCards());
-    document.getElementById('tb-undo').addEventListener('click', () => Z.doUndo());
-    document.getElementById('tb-redo').addEventListener('click', () => Z.doRedo());
+    // v2.6.4：长按（450ms）已弹出「最近操作」菜单时，松开不再触发一次撤销/重做
+    document.getElementById('tb-undo').addEventListener('click', (e) => { if (e.currentTarget._suppressClick) return; Z.doUndo(); });
+    document.getElementById('tb-redo').addEventListener('click', (e) => { if (e.currentTarget._suppressClick) return; Z.doRedo(); });
     document.getElementById('tb-snap').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); Z.menu.show(r.left, r.bottom + 4, Z.snapshotMenu()); });
     document.getElementById('tb-settings').addEventListener('click', () => Z.openSettings());
     document.getElementById('tb-select').addEventListener('click', () => Z.toggleSelectionMode());
@@ -499,7 +507,7 @@
       { title: '添加收藏…', cat: '文件', keywords: 'favorite', run: () => Z.addFavorite() },
       { title: '重命名工作区…', cat: '文件', key: 'Ctrl+Shift+R', keywords: 'workspace rename', run: () => Z.renameWorkspace() },
       { title: '新建工作区…', cat: '文件', keywords: 'workspace new', run: () => Z.createWorkspace() },
-      { title: '清空画布（不删除文件）', cat: '文件', keywords: 'clear canvas', run: async () => { if (await Z.confirm({ title: '清空画布', message: '将关闭画布上的全部卡片（不会删除磁盘文件）。', okText: '清空', danger: true })) { if (st.maximized) Z.Canvas.restoreMaximized(false); for (const id of [...Z.Card.els.keys()]) Z.Card.destroy(id); for (const id of [...Z.Canvas.minis.keys()]) Z.Canvas.removeMini(id); w.nodes = []; st.cardData.clear(); st.selectedCards.clear(); Z.Canvas.relayout(); Z.Card.refreshOpenedStates(); Z.updateEmpty(); Z.save(); Z.refreshSidebar(); } } },
+      { title: '清空画布（不删除文件）', cat: '文件', keywords: 'clear canvas', run: async () => { if (await Z.confirm({ title: '清空画布', message: '将关闭画布上的全部卡片（不会删除磁盘文件），清空后可撤销。', okText: '清空', danger: true })) { await Z.closeAllCards(); } } },
       { title: '操作记录…', cat: '文件', key: 'Ctrl+Shift+L', keywords: 'log history', run: () => Z.openLogWindow() },
       { title: '撤销：' + (Z.undoLabel() || '（无可撤销）'), cat: '编辑', key: 'Ctrl+Z', keywords: 'undo', run: () => Z.doUndo() },
       { title: '重做：' + (Z.redoLabel() || '（无可重做）'), cat: '编辑', key: 'Ctrl+Shift+Z', keywords: 'redo', run: () => Z.doRedo() },
@@ -507,7 +515,7 @@
       { title: '框选模式', cat: '编辑', keywords: 'rubber select', run: () => Z.toggleSelectionMode() },
       { title: '批量重命名所选…', cat: '编辑', keywords: 'batch rename', run: () => { const n = Z.focusNode(); if (n) Z.openBatchRename(Z.selectedEntries(n)); } },
       { title: '一键整理画布', cat: '编辑', keywords: 'tidy arrange', run: () => Z.Canvas.tidyCards() },
-      { title: '关闭所选卡片', cat: '编辑', keywords: 'close cards', run: () => [...st.selectedCards].forEach((id) => Z.closeCard(id)) },
+      { title: '关闭所选卡片', cat: '编辑', keywords: 'close cards', run: () => Z.closeCards([...st.selectedCards]) },
       { title: '最小化所选卡片', cat: '编辑', keywords: 'minimize', run: () => [...st.selectedCards].forEach((id) => Z.Canvas.minimize(id)) },
       ...LAYOUTS.map(([k, label, key]) => ({ title: '排布：' + label, cat: '显示', key, keywords: 'layout ' + k, run: () => Z.setLayout(k) })),
       { title: '放大', cat: '显示', key: 'Ctrl+=', keywords: 'zoom in', run: () => Z.Canvas.zoomBy(1.15) },
@@ -691,7 +699,8 @@
           <div class="set-group"><h4>排布</h4>
             <div class="set-row"><div class="set-label">当前排布方式<small>向右 / 向下 / 星形 / 手动；快捷键 Ctrl+1 ~ Ctrl+4</small></div><div class="set-ctl"><div class="seg" id="st-layout">${LAYOUTS.map(([k, l]) => `<button data-v="${k}" class="${w.layoutMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
             <div class="set-row"><div class="set-label">视图缩放与位置</div><div class="set-ctl"><button class="btn small" id="st-fit">适配全部</button><button class="btn small" id="st-reset-view">重置为 100%</button></div></div>
-            <div class="set-row"><div class="set-label">清空画布<small>关闭画布上的全部卡片，不删除磁盘文件。</small></div><div class="set-ctl"><button class="btn small danger" id="st-clear">清空画布</button></div></div>
+            <div class="set-row"><div class="set-label">最小化及还原应用到子卡片<small>开启后，点击卡片的最小化按钮时，该卡片及其分枝上的所有子卡片一并收为图标；点击最小化图标时一并还原为正常卡片。关闭时仅作用于当前卡片。</small></div><div class="set-ctl"><button class="switch ${col.minimizeIncludesSubcards ? 'on' : ''}" id="st-min-sub"></button></div></div>
+            <div class="set-row"><div class="set-label">清空画布<small>关闭画布上的全部卡片，不删除磁盘文件；清空后可撤销。</small></div><div class="set-ctl"><button class="btn small danger" id="st-clear">清空画布</button></div></div>
           </div>
           <div class="set-group"><h4>画布快照</h4>
             <div class="hint" style="margin-bottom:6px">快照记录某一时刻打开的卡片、坐标、尺寸、缩放、平移与排布方式；恢复快照只换画布，不动磁盘文件。</div>
@@ -701,7 +710,8 @@
         pane.querySelectorAll('#st-layout button').forEach((b) => b.onclick = () => { pane.querySelectorAll('#st-layout button').forEach((x) => x.classList.toggle('on', x === b)); Z.setLayout(b.dataset.v); });
         pane.querySelector('#st-fit').onclick = () => Z.Canvas.fitCanvas();
         pane.querySelector('#st-reset-view').onclick = () => { Object.assign(w, { zoom: 1, panX: 0, panY: 0 }); Z.Canvas.applyView(); Z.save(); };
-        pane.querySelector('#st-clear').onclick = async () => { if (await Z.confirm({ title: '清空画布', message: '将关闭画布上的全部卡片（不会删除磁盘文件）。', okText: '清空', danger: true })) { const fn = Z.getCommands().find((c) => c.title.startsWith('清空画布')); fn.run(); render(); } };
+        pane.querySelector('#st-min-sub').onclick = (e) => { col.minimizeIncludesSubcards = !col.minimizeIncludesSubcards; e.currentTarget.classList.toggle('on', col.minimizeIncludesSubcards); Z.save(); };
+        pane.querySelector('#st-clear').onclick = async () => { if (await Z.confirm({ title: '清空画布', message: '将关闭画布上的全部卡片（不会删除磁盘文件），清空后可撤销。', okText: '清空', danger: true })) { await Z.closeAllCards(); render(); } };
         pane.querySelector('#st-save-snap').onclick = async () => { await Z.saveSnapshot(); render(); };
         pane.querySelectorAll('[data-restore]').forEach((b) => b.onclick = async () => { await Z.restoreSnapshot(b.dataset.restore); render(); });
         pane.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await Z.deleteSnapshot(b.dataset.del); render(); });
@@ -728,6 +738,8 @@
     col.cardNotes = col.cardNotes || {};
     for (const k of Object.keys(col.cardNotes)) { const nt = col.cardNotes[k]; if (nt && typeof nt === 'object' && typeof nt.updatedAt !== 'number') nt.updatedAt = 0; }
     if (col.sidebarItems && col.sidebarItems.flags && col.sidebarItems.flags.cardNotes === undefined) col.sidebarItems.flags.cardNotes = true;
+    // v2.6.4 迁移：最小化联动子卡片默认关闭（保持旧行为，可在设置中开启）
+    col.minimizeIncludesSubcards = !!col.minimizeIncludesSubcards;
     // v2.1–v2.6 迁移：旧版 xuanPaper 曾改为默认色（原版 Model.swift decode 迁移），默认回到 paper；补齐新字段
     col.workspaces.forEach((w) => {
       w.nodes = w.nodes || []; w.cardNotes = w.cardNotes || {}; w.favorites = w.favorites || []; w.recents = w.recents || []; w.zoom = w.zoom || 1; w.layoutMode = w.layoutMode || 'treeRight'; w.theme = w.theme || 'system'; w.appearance = w.appearance || 'classic';

@@ -537,30 +537,47 @@
       return anim;
     } catch (e) { try { g.remove(); } catch {} return null; }
   };
+  /** v2.6.4：最小化 / 还原的作用范围——「设置 → 画布与快照 → 最小化及还原应用到子卡片」开启时包含分枝上所有后代 */
+  C.minimizeTargets = (id) => {
+    const w = ws();
+    const on = !!(Z.state.collection && Z.state.collection.minimizeIncludesSubcards);
+    if (!on) return [id];
+    const result = [id], seen = new Set([id]), queue = [id];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const n of w.nodes) if (n.parentID === cur && !seen.has(n.id)) { seen.add(n.id); result.push(n.id); queue.push(n.id); }
+    }
+    return result;
+  };
   C.minimize = (id) => {
     const n = Z.node(id); if (!n) return;
     if (Z.state.maximized === id) C.restoreMaximized(false);
-    const el = Z.Card.els.get(id);
-    const ghost = el && el.style.display !== 'none' ? C.makeGhost(el) : null;
-    n.minimized = true;
-    if (el) el.style.display = 'none';
+    // 只作用于尚未最小化的目标（批量最小化所选卡片时，子卡片会被父卡片一并收拢）
+    const targets = C.minimizeTargets(id).map((tid) => Z.node(tid)).filter((x) => x && !x.minimized);
+    if (!targets.length) return;
+    const ghosts = [];
+    for (const t of targets) { const el = Z.Card.els.get(t.id); if (el && el.style.display !== 'none') { const g = C.makeGhost(el); if (g) ghosts.push({ g, id: t.id }); } }
+    for (const t of targets) { t.minimized = true; const el = Z.Card.els.get(t.id); if (el) el.style.display = 'none'; }
     C.relayout(); Z.Card.refreshOpenedStates(); Z.save();
-    const mini = C.minis.get(id);
-    if (ghost && mini) {
+    for (const { g, id: tid } of ghosts) {
+      const mini = C.minis.get(tid);
+      if (!mini) continue;
       const mr = mini.getBoundingClientRect();
       // 卡片收拢成一枚小图标：克隆卡片缩向图标位置
-      C.animateGhost(ghost, { left: mr.left, top: mr.top, width: mr.width, height: mr.height }, { duration: 240, endOpacity: 0.25 });
-      mini.classList.add('mini-pop');
-      setTimeout(() => mini.classList.remove('mini-pop'), 280);
+      C.animateGhost(g, { left: mr.left, top: mr.top, width: mr.width, height: mr.height }, { duration: 240, endOpacity: 0.25 });
+      mini.classList.add('mini-pop'); setTimeout(() => mini.classList.remove('mini-pop'), 280);
     }
     if (Z.StatusBar && Z.StatusBar.refresh) Z.StatusBar.refresh();
   };
   C.restoreMinimized = (id) => {
     const n = Z.node(id); if (!n || !n.minimized) return;
-    const m = C.minis.get(id);
-    const fromRect = m ? m.getBoundingClientRect() : null;
-    n.minimized = false;
-    if (m) { m.remove(); C.minis.delete(id); }
+    const targets = C.minimizeTargets(id).map((tid) => Z.node(tid)).filter((x) => x && x.minimized);
+    if (!targets.length) return;
+    const fromRect = C.minis.get(id) ? C.minis.get(id).getBoundingClientRect() : null;
+    for (const t of targets) {
+      t.minimized = false;
+      const m = C.minis.get(t.id); if (m) { m.remove(); C.minis.delete(t.id); }
+    }
     C.relayout(); Z.Card.refreshOpenedStates(); Z.save();
     const el = Z.Card.els.get(id);
     if (el && fromRect) {
