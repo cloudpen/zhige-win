@@ -702,6 +702,9 @@
             <div class="set-row"><div class="set-label">最小化及还原应用到子卡片<small>开启后，点击卡片的最小化按钮时，该卡片及其分枝上的所有子卡片一并收为图标；点击最小化图标时一并还原为正常卡片。关闭时仅作用于当前卡片。</small></div><div class="set-ctl"><button class="switch ${col.minimizeIncludesSubcards ? 'on' : ''}" id="st-min-sub"></button></div></div>
             <div class="set-row"><div class="set-label">清空画布<small>关闭画布上的全部卡片，不删除磁盘文件；清空后可撤销。</small></div><div class="set-ctl"><button class="btn small danger" id="st-clear">清空画布</button></div></div>
           </div>
+          <div class="set-group"><h4>卡片最大化</h4>
+            <div class="set-row"><div class="set-label">最大化时托出为独立窗口<small>开启后，点击目录卡片的最大化按钮时，卡片会托出为类似 Finder 的独立窗口（含快捷按钮栏、底部状态栏与预览面板）。关闭时仍使用画布内最大化，仅在画布上放大当前卡片。搜索卡与压缩包卡始终在画布内最大化。</small></div><div class="set-ctl"><button class="switch ${col.standaloneMaximizeEnabled !== false ? 'on' : ''}" id="st-standalone-max"></button></div></div>
+          </div>
           <div class="set-group"><h4>画布快照</h4>
             <div class="hint" style="margin-bottom:6px">快照记录某一时刻打开的卡片、坐标、尺寸、缩放、平移与排布方式；恢复快照只换画布，不动磁盘文件。</div>
             <div style="margin-bottom:8px"><button class="btn small primary" id="st-save-snap">${Z.icon('camera', 13)} 保存当前快照…</button></div>
@@ -711,6 +714,7 @@
         pane.querySelector('#st-fit').onclick = () => Z.Canvas.fitCanvas();
         pane.querySelector('#st-reset-view').onclick = () => { Object.assign(w, { zoom: 1, panX: 0, panY: 0 }); Z.Canvas.applyView(); Z.save(); };
         pane.querySelector('#st-min-sub').onclick = (e) => { col.minimizeIncludesSubcards = !col.minimizeIncludesSubcards; e.currentTarget.classList.toggle('on', col.minimizeIncludesSubcards); Z.save(); };
+        pane.querySelector('#st-standalone-max').onclick = (e) => { const on = !(col.standaloneMaximizeEnabled !== false); e.currentTarget.classList.toggle('on', on); if (Z.v270) Z.v270.setStandaloneMaximizeEnabled(on); else { col.standaloneMaximizeEnabled = on; Z.save(); } };
         pane.querySelector('#st-clear').onclick = async () => { if (await Z.confirm({ title: '清空画布', message: '将关闭画布上的全部卡片（不会删除磁盘文件），清空后可撤销。', okText: '清空', danger: true })) { await Z.closeAllCards(); render(); } };
         pane.querySelector('#st-save-snap').onclick = async () => { await Z.saveSnapshot(); render(); };
         pane.querySelectorAll('[data-restore]').forEach((b) => b.onclick = async () => { await Z.restoreSnapshot(b.dataset.restore); render(); });
@@ -740,6 +744,8 @@
     if (col.sidebarItems && col.sidebarItems.flags && col.sidebarItems.flags.cardNotes === undefined) col.sidebarItems.flags.cardNotes = true;
     // v2.6.4 迁移：最小化联动子卡片默认关闭（保持旧行为，可在设置中开启）
     col.minimizeIncludesSubcards = !!col.minimizeIncludesSubcards;
+    // v2.7.0 迁移：卡片最大化默认托出为独立窗口（关闭则回到画布内最大化）
+    col.standaloneMaximizeEnabled = col.standaloneMaximizeEnabled !== false;
     // v2.1–v2.6 迁移：旧版 xuanPaper 曾改为默认色（原版 Model.swift decode 迁移），默认回到 paper；补齐新字段
     col.workspaces.forEach((w) => {
       w.nodes = w.nodes || []; w.cardNotes = w.cardNotes || {}; w.favorites = w.favorites || []; w.recents = w.recents || []; w.zoom = w.zoom || 1; w.layoutMode = w.layoutMode || 'treeRight'; w.theme = w.theme || 'system'; w.appearance = w.appearance || 'classic';
@@ -915,6 +921,14 @@
         Z.writeNote(proj + '\\已删除的旧目录', '失效便签：原目录已被移除，可一键清除。', '#d95f5f');
         Z.Canvas.relayout(); Z.Canvas.fitCanvas(); Z.Canvas.setSelectedCards(new Set([root.id]));
         Z.NotesDrawer && Z.NotesDrawer.setOpen(true); await wait(200);
+      } else if (which === 'standalone' || which === 'standalone-preview') {
+        // v2.7.0 目录卡片独立窗口演示：点击最大化托出为类 Finder 的独立窗口（主窗口隐藏，截图由主进程捕获独立窗口）
+        const w = ws(); w.layoutMode = 'treeRight'; w.theme = 'light'; w.appearance = 'classic'; Z.applyTheme(w);
+        const root = await Z.openRoot(proj, { focus: false });
+        await Z.openChild(root, proj + '\\src'); await wait(350);
+        Z.Canvas.relayout(); Z.Canvas.fitCanvas(); Z.Canvas.setSelectedCards(new Set([root.id]));
+        Z.v270._debugPreview = which === 'standalone-preview';
+        Z.Canvas.maximize(root.id);
       }
     } catch (e) { console.error('shot mode error', e); }
   }

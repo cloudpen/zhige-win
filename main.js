@@ -1,6 +1,6 @@
 // 枝格 Windows 版 · Electron 主进程
 // 负责：窗口管理、全部文件系统能力（读取 / 移动 / 复制 / 重命名 / 回收站 / 压缩解压 / 检索 / 预览）与持久化。
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, clipboard, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, clipboard, Menu, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -12,6 +12,9 @@ const AdmZip = require('adm-zip');
 const APP_NAME = '枝格';
 const isScreenshot = process.argv.includes('--screenshot');
 let mainWindow = null;
+// v2.7.0：目录卡片独立窗口（最大化时托出为类 Finder 的独立窗口；主窗口随之隐藏，关闭即还原回画布）
+let standaloneWin = null;
+let standaloneFrameBeforePreview = null;
 if (isScreenshot || process.argv.includes('--selftest')) {
   // 截图/自测使用临时配置目录，避免污染真实工作区
   const tmpProfile = path.join(os.tmpdir(), 'zhige-win-shot-profile');
@@ -643,6 +646,117 @@ function registerIPC() {
   ipcMain.handle('win:close', () => mainWindow.close());
   ipcMain.handle('win:isMax', () => mainWindow.isMaximized());
   ipcMain.handle('win:setTitle', (_e, title) => { mainWindow.setTitle(title); });
+
+  /* ---------- v2.7.0：目录卡片独立窗口 ---------- */
+  // 由主窗口渲染进程发起：卡片从画布托出为独立窗口（原生标题栏按钮叠加在卡片标题栏右上角）
+  ipcMain.handle('standalone:open', async (_e, payload) => {
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, error: '主窗口不可用' };
+      if (standaloneWin && !standaloneWin.isDestroyed()) { try { standaloneWin.destroy(); } catch {} standaloneWin = null; }
+      const rect = payload.cardRect || { x: 0, y: 0, width: 456, height: 360 };
+      const wb = mainWindow.getBounds();
+      const area = screen.getDisplayMatching(wb).workArea;
+      const w = Math.max(640, Math.min(Math.max(rect.width, 640), area.width - 48));
+      const h = Math.max(430, Math.min(Math.max(rect.height, 430), area.height - 48));
+      let x = wb.x + rect.x;
+      let y = wb.y + rect.y;
+      x = Math.max(area.x + 12, Math.min(x, area.x + area.width - w - 12));
+      y = Math.max(area.y + 12, Math.min(y, area.y + area.height - h - 12));
+      const icon = (() => { const ico = path.join(__dirname, 'assets', 'icon.ico'); return fs.existsSync(ico) ? ico : path.join(__dirname, 'assets', 'icon.png'); })();
+      const win = new BrowserWindow({
+        x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h),
+        minWidth: 480, minHeight: 320, show: false, title: payload.title || '枝格',
+        icon, backgroundColor: payload.backgroundColor || '#ffffff',
+        titleBarStyle: 'hidden',
+        titleBarOverlay: Object.assign({ height: 40 }, payload.overlay || {}),
+        webPreferences: {
+          preload: path.join(__dirname, 'preload.js'),
+          contextIsolation: true, nodeIntegration: false, sandbox: false,
+          spellcheck: false, backgroundThrottling: false,
+        },
+      });
+      standaloneWin = win;
+      standaloneFrameBeforePreview = null;
+      win.once('ready-to-show', () => {
+        if (win.isDestroyed()) return;
+        try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); } catch {}
+        win.show();
+        win.focus();
+      });
+      win.on('closed', () => {
+        if (standaloneWin === win) standaloneWin = null;
+        standaloneFrameBeforePreview = null;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          try { mainWindow.show(); mainWindow.focus(); } catch {}
+          try { mainWindow.webContents.send('standalone:closed'); } catch {}
+        }
+      });
+      win.webContents.once('did-finish-load', () => {
+        if (win.isDestroyed()) return;
+        win.webContents.send('standalone:init', Object.assign({}, payload.init || {}, {
+          overlay: Object.assign({ height: 40 }, payload.overlay || {}),
+          backgroundColor: payload.backgroundColor || '#ffffff',
+        }));
+      });
+      const view = process.argv.includes('--selftest') || isScreenshot;
+      if (view) win.webContents.on('console-message', (a, level, message, line, sourceId) => console.log('[standalone]', (a && a.message !== undefined) ? a.message : message));
+      await win.loadFile(path.join(__dirname, 'src', 'standalone.html'));
+      return { ok: true };
+    } catch (e) {
+      standaloneWin = null;
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  });
+  // 独立窗口快捷按钮栏 → 主窗口统一撤销栈 / 隐藏文件开关：经 executeJavaScript 在主窗口渲染进程执行并回传最新状态
+  ipcMain.handle('standalone:command', async (_e, cmd) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    try {
+      return await mainWindow.webContents.executeJavaScript(`window.Z && Z.v270 ? Z.v270.handleCommand(${JSON.stringify(String(cmd || ''))}) : null`, true);
+    } catch (e) { return { error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle('standalone:close', () => {
+    if (standaloneWin && !standaloneWin.isDestroyed()) { try { standaloneWin.close(); } catch {} }
+    return true;
+  });
+  // 原生窗口按钮配色随卡片主题
+  ipcMain.handle('standalone:set-chrome', (_e, opts) => {
+    if (standaloneWin && !standaloneWin.isDestroyed() && opts) {
+      try { standaloneWin.setTitleBarOverlay({ color: opts.color || '#000000', symbolColor: opts.symbolColor || '#ffffff', height: opts.height || 40 }); } catch {}
+    }
+    return true;
+  });
+  // 预览面板显隐：打开时尽量向右扩展窗口让出面板宽度（保持左侧列表宽度不变），关闭时恢复原窗口帧；窗口最大化时不动窗口
+  ipcMain.handle('standalone:preview', (_e, opts) => {
+    const win = standaloneWin;
+    if (!win || win.isDestroyed() || !opts) return { ok: false };
+    try {
+      const width = Math.max(240, Math.min(800, Math.round(opts.width || 320)));
+      const maxed = win.isMaximized();
+      if (opts.visible) {
+        win.setMinimumSize(480 + width, 320);
+        if (opts.expand && !maxed) {
+          const b = win.getBounds();
+          const area = screen.getDisplayMatching(b).workArea;
+          const targetW = Math.min(b.width + width, area.width);
+          const delta = targetW - b.width;
+          if (delta > 1) {
+            standaloneFrameBeforePreview = b;
+            let x = b.x;
+            if (x + targetW > area.x + area.width) x = Math.max(area.x, area.x + area.width - targetW);
+            win.setBounds({ x: Math.round(x), y: b.y, width: Math.round(targetW), height: b.height });
+          }
+        }
+      } else {
+        win.setMinimumSize(480, 320);
+        if (opts.restore && !maxed && standaloneFrameBeforePreview) {
+          const f = standaloneFrameBeforePreview; standaloneFrameBeforePreview = null;
+          if (f.width > 0) win.setBounds(f);
+        }
+      }
+      return { ok: true, bounds: win.getBounds() };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  });
+  ipcMain.handle('standalone:set-title', (_e, title) => { if (standaloneWin && !standaloneWin.isDestroyed()) { try { standaloneWin.setTitle(String(title || '枝格')); } catch {} } return true; });
   ipcMain.handle('debug:shot', async (_e, outPath) => {
     const img = await mainWindow.webContents.capturePage();
     fs.writeFileSync(outPath, img.toPNG());
@@ -714,8 +828,13 @@ function createWindow() {
       const delayArg = process.argv.find((a) => a.startsWith('--shot-delay='));
       const delay = delayArg ? parseInt(delayArg.slice(13), 10) : 3200;
       setTimeout(async () => {
-        try { const img = await mainWindow.webContents.capturePage(); fs.writeFileSync(out, img.toPNG()); } catch (e) { console.error(e); }
-        app.quit();
+        try {
+          const target = standaloneWin && !standaloneWin.isDestroyed() ? standaloneWin : mainWindow;
+          const img = await target.webContents.capturePage(); fs.writeFileSync(out, img.toPNG());
+        } catch (e) { console.error(e); }
+        try { if (standaloneWin && !standaloneWin.isDestroyed()) standaloneWin.destroy(); } catch {}
+        try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy(); } catch {}
+        app.exit(0);
       }, delay);
     }
   });

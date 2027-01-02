@@ -1,8 +1,8 @@
 {
   "name": "zhige-win",
   "productName": "ZhigeWin",
-  "version": "2.6.4",
-  "description": "枝格 Windows 版 —— 画布式树状文件管理器（ Electron 移植自 macOS 原版，已对齐 v2.6.4）",
+  "version": "2.7.0",
+  "description": "枝格 Windows 版 —— 画布式树状文件管理器（ Electron 移植自 macOS 原版，已对齐 v2.7.0）",
   "main": "main.js",
   "author": "ZhigeWin",
   "license": "MIT",

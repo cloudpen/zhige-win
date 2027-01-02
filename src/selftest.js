@@ -142,10 +142,13 @@
       pass('最小化卡片生成图标', Z.node(child.id).minimized && !!Z.Canvas.minis.get(child.id) && document.querySelectorAll('#wires path').length >= 1, 'mini=' + !!Z.Canvas.minis.get(child.id) + ' wires=' + document.querySelectorAll('#wires path').length);
       Z.Canvas.restoreMinimized(child.id); await wait(80);
       pass('恢复最小化卡片', !child.minimized);
+      // v2.7.0：默认开启「最大化托出为独立窗口」，画布内最大化路径需先临时关闭该开关
+      Z.state.collection.standaloneMaximizeEnabled = false;
       Z.Canvas.maximize(root.id); await wait(80);
       pass('最大化卡片进入遮罩层', Z.state.maximized === root.id && document.querySelector('#max-layer .card'));
       Z.Canvas.restoreMaximized(true); await wait(80);
       pass('恢复最大化卡片', Z.state.maximized === null && document.querySelector('#cards .card'));
+      Z.state.collection.standaloneMaximizeEnabled = true;
       // 12. 快照
       const snap = { id: 'snap1', name: '自测快照', createdAt: Date.now(), nodes: JSON.parse(JSON.stringify(Z.ws().nodes)), panX: Z.ws().panX, panY: Z.ws().panY, zoom: Z.ws().zoom, layoutMode: Z.ws().layoutMode };
       Z.state.collection.snapshots.push(snap);
@@ -179,7 +182,7 @@
       const subPath = Z.joinPath(dir, 'sub');
       // 16. 题诗 / 版本
       pass('题诗与原版一致（四言）', /层屉既启，摊卷以披/.test(Z.POEM) && /枝格相交，一脉相随/.test(Z.POEM) && !/从层层抽屉里/.test(Z.POEM));
-      pass('版本号对齐原版 2.6.4', String(Z.state.info.version) === '2.6.4', 'ver=' + Z.state.info.version);
+      pass('版本号对齐原版 2.7.0', String(Z.state.info.version) === '2.7.0', 'ver=' + Z.state.info.version);
       // 17. 宣纸配色
       Z.ws().cardPalette = 'xuanPaper'; Z.applyThemeAll();
       const xuanBg = document.getElementById('canvas').style.backgroundColor;
@@ -343,7 +346,9 @@
       // 32. 卡片内滚轮：在卡片里上下滚轮滚动卡片内容（不穿透去平移画布）；Ctrl+滚轮仍缩放画布
       {
         const origH = rootNode.height, origAuto = rootNode.autoHeight, panY0 = Z.ws().panY || 0, z0 = Z.ws().zoom || 1;
-        rootNode.autoHeight = false; rootNode.height = 150; Z.Canvas.relayout(); await wait(40);
+        rootNode.autoHeight = false; rootNode.height = 150;
+        const rc32 = Z.Card.els.get(rootNode.id); if (rc32) { rc32.classList.remove('opening'); rc32.classList.add('no-trans'); } // 去掉入场/过渡动画，避免无头环境下高度过渡未结束
+        Z.Canvas.relayout(); await wait(40);
         const cel = Z.Card.els.get(rootNode.id), sc = cel.querySelector('.card-rows');
         const canScroll = sc.scrollHeight > sc.clientHeight + 4;
         const wheelOn = (target, init) => { const ev = new WheelEvent('wheel', Object.assign({ deltaY: 60, bubbles: true, cancelable: true }, init || {})); target.dispatchEvent(ev); return ev; };
@@ -481,10 +486,12 @@
         const ghostAtClose = document.querySelectorAll('.card-ghost').length;
         await wait(420);
         pass('关闭卡片：先原地收起（幽灵卡过渡），状态即时移除、动画结束后幽灵消失', !!childC && removedSync && ghostAtClose >= 1 && document.querySelectorAll('.card-ghost').length === 0, `openGhost=${ghostAtOpen} closeGhost=${ghostAtClose} left=${document.querySelectorAll('.card-ghost').length}`);
-        // 最大化 / 最小化 / 恢复仍正常（带过渡）
+        // 最大化 / 最小化 / 恢复仍正常（带过渡）；v2.7.0 起画布内最大化需先临时关闭独立窗口开关
+        Z.state.collection.standaloneMaximizeEnabled = false;
         Z.Canvas.maximize(rootNode.id); await wait(80);
         const maxOk = Z.state.maximized === rootNode.id && Z.Card.els.get(rootNode.id).classList.contains('maximized');
         Z.Canvas.restoreMaximized(true); await wait(320);
+        Z.state.collection.standaloneMaximizeEnabled = true;
         const restOk = !Z.state.maximized && !Z.Card.els.get(rootNode.id).classList.contains('maximized');
         Z.Canvas.minimize(rootNode.id); await wait(60);
         const minOk = !!rootNode.minimized && Z.Card.els.get(rootNode.id).style.display === 'none' && Z.Canvas.minis.has(rootNode.id);
@@ -585,6 +592,56 @@
         Z.removeUndoForWorkspace(Z.ws().id);
         const leftBound = [...Z.state.undoStack, ...Z.state.redoStack].filter((e) => e.workspaceID === Z.ws().id).length;
         pass('v2.6.4 工作区绑定清理：切换 / 快照前移除属于该工作区的关闭记录', hadBound && leftBound === 0, `had=${hadBound} left=${leftBound}`);
+
+        // ================= 35. v2.7.0：目录卡片最大化托出为独立窗口（快捷按钮栏 / 状态栏 / 预览面板 / 设置开关） =================
+        pass('v2.7.0 设置默认开启「最大化时托出为独立窗口」', Z.state.collection.standaloneMaximizeEnabled === true, 'val=' + Z.state.collection.standaloneMaximizeEnabled);
+        const rn270 = Z.node(rootNode.id) || Z.ws().nodes.find((n) => Z.samePath(n.path, dir));
+        const n270 = await Z.openChild(rn270, dir + '\\sub'); await wait(460);
+        const v2 = Z.v270;
+        const opened270 = [];
+        const savedOpen = v2.openStandalone, savedStub = v2._stubMode;
+        v2._stubMode = true;
+        v2.openStandalone = async (payload) => { opened270.push(payload); return { ok: true }; };
+        const okOpen = await v2.openCardAsStandalone(n270);
+        await wait(60);
+        pass('v2.7.0 目录卡片最大化：托出为独立窗口，不在画布内最大化',
+          okOpen && opened270.length === 1 && Z.state.standaloneNodeId === n270.id && !Z.state.maximized && !Z.Card.els.get(n270.id).classList.contains('maximized') && opened270[0].init.path === n270.path && opened270[0].init.name === 'sub' && !!opened270[0].init.state && opened270[0].overlay && opened270[0].overlay.height === 40 && !!opened270[0].cardRect,
+          `open=${okOpen} n=${opened270.length} sid=${Z.state.standaloneNodeId} max=${Z.state.maximized}`);
+        const cs270 = v2.childState();
+        pass('v2.7.0 独立窗口初始状态：撤销/重做、隐藏文件、主题外观与字号',
+          typeof cs270.canUndo === 'boolean' && typeof cs270.canRedo === 'boolean' && typeof cs270.showHidden === 'boolean' && typeof cs270.fontSize === 'number' && cs270.workspace && typeof cs270.workspace.theme === 'string' && typeof cs270.workspace.cardPalette === 'string' && typeof cs270.workspace.appearance === 'string',
+          JSON.stringify(cs270));
+        const hidBefore = !!Z.showHidden();
+        const rH = await v2.handleCommand('toggleHidden'); await wait(40);
+        const hidOk = rH && rH.changed === true && rH.state && rH.state.showHidden === !hidBefore && !!Z.showHidden() === !hidBefore;
+        const rH2 = await v2.handleCommand('toggleHidden'); await wait(40);
+        pass('v2.7.0 独立窗口隐藏文件开关：与主窗口共用全局状态并可来回切换',
+          hidOk && rH2 && rH2.state.showHidden === hidBefore && !!Z.showHidden() === hidBefore,
+          `before=${hidBefore} after=${rH && rH.state && rH.state.showHidden}`);
+        const nTmp = await Z.openChild(rn270, dir + '\\sub'); await wait(440);
+        Z.closeCards([nTmp.id]); await wait(60);
+        const goneTip = !Z.node(nTmp.id);
+        const rU = await v2.handleCommand('undo'); await wait(520);
+        pass('v2.7.0 独立窗口撤销：经主窗口统一撤销栈恢复关闭的卡片并回传最新状态',
+          goneTip && rU && rU.changed === true && rU.state && rU.state.canRedo === true && !!Z.node(nTmp.id) && !!rU.state.workspace,
+          `gone=${goneTip} changed=${rU && rU.changed} back=${!!Z.node(nTmp.id)}`);
+        Z.Canvas.restoreMaximized(false); await wait(40);
+        pass('v2.7.0 独立窗口关闭/恢复：清除独立窗口状态，回到画布原位（不残留画布最大化）',
+          !Z.state.standaloneNodeId && !Z.state.standaloneColor && !Z.state.maximized,
+          `sid=${Z.state.standaloneNodeId} max=${Z.state.maximized}`);
+        // toggleMaximize（工具栏 / 卡片按钮 / 菜单入口）同样走独立窗口
+        Z.Canvas.toggleMaximize(n270.id); await wait(120);
+        const viaToggle = opened270.length === 2 && Z.state.standaloneNodeId === n270.id && !Z.state.maximized;
+        pass('v2.7.0 最大化入口统一：toggleMaximize 对普通目录卡片同样托出为独立窗口', viaToggle, `n=${opened270.length} sid=${Z.state.standaloneNodeId}`);
+        Z.Canvas.restoreMaximized(false); await wait(40);
+        // 关闭设置开关 → 回到画布内最大化
+        Z.state.collection.standaloneMaximizeEnabled = false;
+        Z.Canvas.maximize(n270.id); await wait(100);
+        const canvasMaxOk = opened270.length === 2 && Z.state.maximized === n270.id && !Z.state.standaloneNodeId && Z.Card.els.get(n270.id).classList.contains('maximized');
+        Z.Canvas.restoreMaximized(false); await wait(60);
+        pass('v2.7.0 关闭设置开关后：仍使用画布内最大化', canvasMaxOk && !Z.state.maximized && !Z.state.standaloneNodeId, `canvas=${canvasMaxOk} max=${Z.state.maximized}`);
+        Z.state.collection.standaloneMaximizeEnabled = true;
+        v2.openStandalone = savedOpen; v2._stubMode = savedStub;
       }
       // 16. 清理
       for (const x of [...Z.ws().nodes]) Z.closeCard(x.id);

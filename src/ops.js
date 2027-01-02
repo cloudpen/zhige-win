@@ -58,6 +58,7 @@
   /* ---------------------------------- 提示 ---------------------------------- */
   /** v2.6.4：支持带操作按钮的提示条（如关闭卡片后的「已关闭“X” 撤销」，约 5 秒后自动隐去） */
   Z.toast = (msg, kind, ms, opts) => {
+    Z._lastToastMsg = { text: String(msg == null ? '' : msg), kind: kind || '' };
     const wrap = Z.ui.toastWrap || document.getElementById('toast-wrap');
     if (!wrap) return;
     const el = document.createElement('div');

@@ -67,4 +67,14 @@ contextBridge.exposeInMainWorld('zhige', {
   debugShot: (out) => ipcRenderer.invoke('debug:shot', out),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
   testDir: () => ipcRenderer.invoke('debug:testDir'),
+
+  // v2.7.0：目录卡片独立窗口
+  standaloneOpen: (payload) => ipcRenderer.invoke('standalone:open', payload),
+  standaloneCommand: (cmd) => ipcRenderer.invoke('standalone:command', cmd),
+  standaloneClose: () => ipcRenderer.invoke('standalone:close'),
+  standaloneSetChrome: (opts) => ipcRenderer.invoke('standalone:set-chrome', opts),
+  standalonePreview: (opts) => ipcRenderer.invoke('standalone:preview', opts),
+  standaloneSetTitle: (title) => ipcRenderer.invoke('standalone:set-title', title),
+  onStandaloneInit: on('standalone:init'),
+  onStandaloneClosed: on('standalone:closed'),
 });

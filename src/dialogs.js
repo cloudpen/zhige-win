@@ -421,7 +421,7 @@
 枝格相交，一脉相随。`;
   // 「关于枝格」：应用标识、题诗与作者信息，文案与 macOS 原版 AboutWindowController 保持一致
   Z.openAbout = () => {
-    const ver = Z.state.info?.version || '2.6.4';
+    const ver = Z.state.info?.version || '2.7.0';
     const body = `<div class="about-page">
       <div class="ab-header">${Z.logoSvg(112)}<div class="ab-title"><div class="ab-name">枝格</div><div class="ab-sub">画布式树状文件管理器</div><div class="ab-meta">版本 ${Z.esc(ver)} · Windows 版</div></div></div>
       <div class="ab-sep"></div>

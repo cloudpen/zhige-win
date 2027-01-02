@@ -1,0 +1,91 @@
+/* 枝格 Windows 版 · 目录卡片独立窗口（v2.7.0，类 Finder：卡片标题栏 + 快捷按钮栏 + 列表 + 状态栏 + 预览面板） */
+html, body.solo-body { height: 100%; overflow: hidden; }
+body.solo-body { background: var(--card); display: flex; flex-direction: column; }
+
+#solo { display: flex; flex-direction: column; height: 100vh; min-height: 0; background: var(--card); color: var(--fg); position: relative; }
+
+/* 卡片标题栏：整条可拖动窗口（原生最小化/最大化/关闭按钮叠加在右上角），双击空白处最大化/还原 */
+#solo-head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 148px 0 14px; background: var(--card-header); border-bottom: 1px solid var(--sep); -webkit-app-region: drag; user-select: none; }
+.solo-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .28); }
+.solo-title { font-weight: 600; font-size: 1.12em; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.solo-count { flex: none; font-size: .82em; color: var(--fg2); background: var(--hover); border-radius: 9px; padding: 1px 8px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.solo-count:empty { display: none; }
+
+/* 快捷按钮栏（复刻 CardToolbarView） */
+#solo-toolbar { height: 32px; flex: none; display: flex; align-items: center; gap: 1px; padding: 0 8px; background: var(--card-header); border-bottom: 1px solid var(--sep); -webkit-app-region: no-drag; }
+.solo-tb { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--fg2); opacity: .92; transition: background .12s, color .12s, opacity .12s; -webkit-app-region: no-drag; }
+.solo-tb:hover:not(:disabled) { background: var(--hover); color: var(--fg); opacity: 1; }
+.solo-tb:active:not(:disabled) { transform: scale(.94); }
+.solo-tb:disabled { opacity: .3; cursor: default; }
+.solo-tb.active { color: var(--accent); opacity: 1; }
+.solo-tb-sep { width: 1px; height: 18px; background: var(--sep); margin: 0 7px; flex: none; }
+.solo-tb-spacer { flex: 1; }
+
+#solo-body { flex: 1; min-height: 0; display: flex; position: relative; background: var(--card); }
+#solo-list-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); }
+
+.solo-cols { height: 30px; flex: none; display: flex; align-items: center; padding: 0 10px 0 12px; font-size: .84em; color: var(--fg2); border-bottom: 1px solid var(--sep); }
+.solo-cols .c-name { flex: 1; min-width: 0; padding-left: 25px; }
+.solo-cols .c-size { flex: none; width: 78px; text-align: right; }
+.solo-cols .c-date { flex: none; width: 132px; text-align: right; }
+
+#solo-rows { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 4px; outline: none; position: relative; }
+#solo-rows .row { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 10px; white-space: nowrap; font-size: .95em; border-left: 3px solid transparent; cursor: default; }
+#solo-rows .row:hover { background: var(--row-hover); }
+#solo-rows .row.sel { background: var(--row-sel) !important; }
+#solo-rows .row.hidden-file { opacity: .52; }
+#solo-rows .row .ic { flex: none; }
+#solo-rows .row .rname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#solo-rows .row .rsize { flex: none; width: 78px; text-align: right; color: var(--fg2); font-variant-numeric: tabular-nums; font-size: .9em; }
+#solo-rows .row .rdate { flex: none; width: 132px; text-align: right; color: var(--fg2); font-variant-numeric: tabular-nums; font-size: .9em; }
+#solo-rows .rows-msg { padding: 26px 18px; text-align: center; color: var(--fg2); font-size: .95em; line-height: 1.7; }
+
+/* 预览面板（复刻 PreviewPanelView）：默认 320，最小 240 */
+#solo-splitter { flex: none; width: 9px; margin-left: -4.5px; margin-right: -4.5px; cursor: col-resize; position: relative; z-index: 6; background: transparent; }
+#solo-splitter::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--sep); transition: background .12s; }
+#solo-splitter:hover::after, #solo-splitter.dragging::after { background: var(--accent); width: 2px; left: 3.5px; }
+#solo-preview { flex: none; min-width: 0; display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--sep); overflow: hidden; position: relative; }
+#solo-preview[hidden], #solo-splitter[hidden] { display: none; }
+.solo-pv-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: 16px; }
+.solo-pv-thumb { display: flex; align-items: center; justify-content: center; padding: 10px 12px 4px; overflow: hidden; }
+.solo-pv-thumb img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 3px; box-shadow: 0 1px 5px rgba(0, 0, 0, .12); }
+.solo-pv-thumb .pv-icon { display: grid; place-items: center; }
+.solo-pv-thumb .pv-icon svg { width: 92px; height: 92px; }
+.solo-pv-thumb .pv-loading { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--sep); border-top-color: var(--fg2); animation: soloSpin .8s linear infinite; }
+@keyframes soloSpin { to { transform: rotate(360deg); } }
+.solo-pv-name { padding: 8px 16px 0; font-weight: 600; font-size: 1.24em; line-height: 1.3; word-break: break-word; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.solo-pv-kind { padding: 3px 16px 0; color: var(--fg2); font-size: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.solo-pv-divider { height: 1px; background: var(--sep); margin: 12px 16px 0; }
+.solo-pv-info { padding: 11px 16px 0; display: flex; flex-direction: column; gap: 7px; }
+.solo-pv-row { display: flex; align-items: baseline; gap: 10px; font-size: 1em; line-height: 1.4; }
+.solo-pv-row .k { flex: none; width: 56px; color: var(--fg2); }
+.solo-pv-row .v { flex: 1; min-width: 0; word-break: break-word; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.solo-pv-row .v.path { cursor: default; }
+.solo-pv-excerpt .ex-div { height: 1px; background: var(--sep); margin: 12px 16px 10px; }
+.solo-pv-excerpt .ex-cap { color: var(--fg2); font-weight: 500; margin: 0 16px 6px; }
+.solo-pv-excerpt pre { margin: 0 16px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, "Cascadia Mono", "Courier New", monospace; font-size: .92em; line-height: 1.52; color: var(--fg); }
+
+/* 底部状态栏（与主窗口状态栏一致：左侧面包屑 + 右侧统计） */
+#solo-status { height: 26px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: var(--card); border-top: 1px solid var(--sep); color: var(--fg2); font-size: .92em; line-height: 1; white-space: nowrap; overflow: hidden; }
+#solo-status .sbar-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#solo-status .sbar-path .sbar-sep { color: var(--fg2); opacity: .55; margin: 0 5px; }
+#solo-status .sbar-path .sbar-last { color: var(--fg); font-weight: 600; }
+#solo-status .sbar-path .sbar-tag { opacity: .8; margin-left: 6px; }
+#solo-status .sbar-right { flex: none; display: flex; align-items: center; max-width: 62%; min-width: 0; }
+#solo-status .sbar-stats { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+
+/* 行右键菜单 */
+#solo-menu { position: fixed; z-index: 80; min-width: 188px; padding: 5px; background: var(--menu-bg); color: var(--fg); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 10px 28px rgba(0, 0, 0, .22); font-size: .95em; }
+#solo-menu[hidden] { display: none; }
+#solo-menu .mi { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 10px; border-radius: 6px; cursor: default; white-space: nowrap; }
+#solo-menu .mi:hover { background: var(--hover); }
+#solo-menu .mi .ic { color: var(--fg2); }
+#solo-menu .msep { height: 1px; background: var(--sep); margin: 4px 6px; }
+
+/* 轻提示 */
+#solo-toast { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; z-index: 90; }
+#solo-toast .toast { position: static; opacity: 1; }
+
+/* 外观风格（跟随主题设置） */
+body.solo-body.style-floating #solo-head, body.solo-body.style-floating #solo-toolbar { border-bottom-color: transparent; }
+body.solo-body.style-crisp #solo-head, body.solo-body.style-crisp #solo-toolbar { background: var(--card); }

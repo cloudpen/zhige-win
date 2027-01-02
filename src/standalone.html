@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+  <title>枝格</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="standalone.css">
+</head>
+<body class="solo-body style-classic">
+  <div id="solo">
+    <header id="solo-head" title="按住拖动可移动窗口；双击可在最大化与原尺寸间切换">
+      <span class="solo-dot" id="solo-dot"></span>
+      <span class="solo-title" id="solo-title"></span>
+      <span class="solo-count" id="solo-count"></span>
+    </header>
+    <div id="solo-toolbar">
+      <button class="solo-tb" id="tb-back" title="后退"></button>
+      <button class="solo-tb" id="tb-forward" title="前进"></button>
+      <button class="solo-tb" id="tb-up" title="上级文件夹"></button>
+      <span class="solo-tb-sep"></span>
+      <button class="solo-tb" id="tb-hidden" title="显示隐藏文件"></button>
+      <span class="solo-tb-sep"></span>
+      <button class="solo-tb" id="tb-undo" title="撤销"></button>
+      <button class="solo-tb" id="tb-redo" title="重做"></button>
+      <div class="solo-tb-spacer"></div>
+      <button class="solo-tb" id="tb-preview" title="显示预览面板"></button>
+    </div>
+    <div id="solo-body">
+      <section id="solo-list-pane">
+        <div class="solo-cols"><span class="c-name">名称</span><span class="c-size">大小</span><span class="c-date">修改日期</span></div>
+        <div id="solo-rows" tabindex="0" role="listbox" aria-label="文件夹内容"></div>
+      </section>
+      <div id="solo-splitter" hidden title="拖动调整预览面板宽度"></div>
+      <aside id="solo-preview" hidden aria-label="预览"></aside>
+    </div>
+    <footer id="solo-status">
+      <span class="sbar-path" id="solo-sb-path"></span>
+      <span class="sbar-right"><span class="sbar-stats" id="solo-sb-stats"></span></span>
+    </footer>
+  </div>
+  <div id="solo-menu" hidden></div>
+  <div id="solo-toast"></div>
+  <script src="util.js"></script>
+  <script src="theme.js"></script>
+  <script src="standalone.js"></script>
+</body>
+</html>

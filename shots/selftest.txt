@@ -1,4 +1,4 @@
-自测完成：125/125 通过
+自测完成：133/133 通过
 PASS  打开文件夹生成根卡片
 PASS  读取目录条目  — 条目 4
 PASS  展开子目录生成子卡片并连线  — child.x=568
@@ -46,12 +46,12 @@ PASS  kind:image 过滤无图片时返回 0
 PASS  快速查看文本预览
 PASS  外观样式切换不报错
 PASS  题诗与原版一致（四言）
-PASS  版本号对齐原版 2.6.4  — ver=2.6.4
+PASS  版本号对齐原版 2.7.0  — ver=2.7.0
 PASS  卡片配色「宣纸」可用  — canvas-bg=rgb(241, 237, 230)
 PASS  行内重命名：出现输入框且只选中主名  — sel=0-6
 PASS  行内重命名：回车提交并落盘  — C:\Users\ntzyl\AppData\Local\Temp\zhige-win-selftest\inline-renamed.txt
 PASS  新建 Word 模板生成空白 docx（内置模板）  — name=Word 文档.docx size=1585
-PASS  命名规则 $date/$name/$seq 解析  — 20270101-笔记-2
+PASS  命名规则 $date/$name/$seq 解析  — 20270102-笔记-2
 PASS  默认模板共 10 种（含 txt/md/rtf/csv/json/docx/xlsx/pptx/html/sh）
 PASS  重名自动避让生成唯一文件名
 PASS  新建文件夹走行内重命名  — C:\Users\ntzyl\AppData\Local\Temp\zhige-win-selftest\新目录A
@@ -59,7 +59,7 @@ PASS  轻量文件标记 ●待处理 / ✓已完成
 PASS  第三次单击清除标记
 PASS  隐藏文件开关（Ctrl+.）：显示后多出隐藏项、再关恢复  — 9→10→9
 PASS  缩略图视图：行高 70 且渲染缩略图框  — h=70
-PASS  压缩包在卡片中展开（隐藏缓存、node.archivePath、自动去壳）  — path=C:\Users\ntzyl\AppData\Local\Temp\zhige-win-shot-profile\archive-cache\981adb45d439c24a66041911237abfb07c4f12b4 entries=mark.txt
+PASS  压缩包在卡片中展开（隐藏缓存、node.archivePath、自动去壳）  — path=C:\Users\ntzyl\AppData\Local\Temp\zhige-win-shot-profile\archive-cache\bd2d877db4771c48e3dc808b5471af835030a32d entries=mark.txt
 PASS  待放置胶囊出现并显示条目
 PASS  「全部放置」移动文件；撤销后文件回原位并恢复回待放置  — toSub=true afterPlace=0 staging=1
 PASS  新建选集卡片并加入条目（仅引用）
@@ -77,7 +77,7 @@ PASS  手动排布新卡：最右卡 +40pt 且不与现有卡重叠  — {"x":10
 PASS  新卡完整可见：仅平移即整卡落在视口内  — sx=845 sy=451 vw=1221 vh=795
 PASS  拖拽落点安全：系统目录被识别（需确认），普通目录不触发
 PASS  点击标题栏便签按钮即弹出便签浮窗并聚焦输入框
-PASS  便签输入即自动保存，并在卡片底部显示便签条  — note={"text":"自测便签：记得周五前归档","colorHex":"","updatedAt":1798786839821}
+PASS  便签输入即自动保存，并在卡片底部显示便签条  — note={"text":"自测便签：记得周五前归档","colorHex":"","updatedAt":1798883077577}
 PASS  点「完成」收起浮窗且便签保留
 PASS  点底部便签条可重新编辑；清除便签后条目删除、便签条隐藏  — reopen=true bar=none
 PASS  检索窗口「固定为卡片」把检索结果作为独立卡片放到画布上  — n=1 pinned=true open=false
@@ -88,14 +88,14 @@ PASS  Ctrl+滚轮在卡片上仍缩放画布  — z0=0.7612433862433863 z1=0.837
 PASS  v2.6.3 数据字段：状态栏与复选框默认开启，旧便签缺 updatedAt 视为 0  — sb=true chk=true
 PASS  状态栏默认显示：左侧面包屑到当前文件夹，右侧给出条目数占用  — path=本地磁盘 (C:)>Users>ntzyl>AppData>Local>Temp>zhige-win-selftest stats=共 11 项 · 占用 72 B
 PASS  复选框默认渲染在行首（勾选前隐藏、选中后可见并勾选）
-PASS  单击行选中：行首出现已勾选复选框，状态栏显示「大小 · 类型 · 修改时间」  — stats=24 B · TXT 文件 · 1月1日 15:00
+PASS  单击行选中：行首出现已勾选复选框，状态栏显示「大小 · 类型 · 修改时间」  — stats=24 B · TXT 文件 · 1月2日 17:44
 PASS  点击另一行复选框：多选保留前一项并勾选，状态栏给出多选统计  — size=2 stats=已选 2 项 · 含 1 个文件夹
-PASS  再次点击复选框取消勾选：只剩另一项仍勾选  — size=1 stats=文件夹 · 1月1日 15:00
+PASS  再次点击复选框取消勾选：只剩另一项仍勾选  — size=1 stats=文件夹 · 1月2日 17:44
 PASS  设置「显示复选框以便多选」可整体开关行首复选框
 PASS  显示菜单 / 命令可隐藏与恢复底部状态栏
 PASS  命令面板包含「显示 / 隐藏状态栏」与「卡片便签抽屉…」
 PASS  右键菜单：画布右键含「显示状态栏 / 卡片便签…」，选集卡右键含「便签…」  — 打开文件夹…Ctrl+O|打开指定路径…|添加收藏…|新建 ▸|新建选集…|排布方式|一键整理画布|适配全部卡片Ctrl+0|隐藏文件Ctrl+.|显示状态栏|卡片便签…|保存当前快照…|全选卡片Ctrl+A|框选模式|设置…Ctrl+,
-PASS  单选文件：状态栏右侧给「大小 · 类型 · 修改时间」，并带出面包屑末项文件名  — 24 B · TXT 文件 · 1月1日 15:00
+PASS  单选文件：状态栏右侧给「大小 · 类型 · 修改时间」，并带出面包屑末项文件名  — 24 B · TXT 文件 · 1月2日 17:44
 PASS  写入便签附带 updatedAt，便于按最近编辑排序
 PASS  选集卡片支持便签：标题栏便签按钮可见，底部便签条显示选集便签
 PASS  便签抽屉打开：汇总画布中、选集、未打开、失效路径四类便签  — rows=4
@@ -108,12 +108,12 @@ PASS  一键清除失效便签：条目与按钮随后消失
 PASS  抽屉内「清除」单条便签：卡片便签条随之隐藏
 PASS  侧栏「标签 › 卡片便签」入口显示便签数量角标
 PASS  再次触发入口可收起便签抽屉
-PASS  关闭卡片：先原地收起（幽灵卡过渡），状态即时移除、动画结束后幽灵消失  — openGhost=2 closeGhost=3 left=0
+PASS  关闭卡片：先原地收起（幽灵卡过渡），状态即时移除、动画结束后幽灵消失  — openGhost=1 closeGhost=2 left=0
 PASS  卡片最大化 / 还原、最小化 / 恢复在过渡动画后状态与显示正确  — true,true,true,true
 PASS  v2.6.4 状态栏：路径分段与磁盘路径一一对应，虚拟路径无定位目标  — ["C:\\","C:\\Users","C:\\Users\\a","C:\\Users\\a\\b"]
 PASS  v2.6.4 目录链：沿当前显示路径生成，显示路径不在目标之下时只定位目标  — ch1=2 ch2=1
-PASS  v2.6.4 状态栏路径分段点击：定位到已打开的上级目录卡片  — segs=9 sel=n38jzkk4w8hmx
-PASS  v2.6.4 路径分段定位：缺失的下级目录按显示路径逐级补全并聚焦所点分段  — closed=true reB=true sel=na0tr9xum8tig
+PASS  v2.6.4 状态栏路径分段点击：定位到已打开的上级目录卡片  — segs=9 sel=nv3v9d77tj66a
+PASS  v2.6.4 路径分段定位：缺失的下级目录按显示路径逐级补全并聚焦所点分段  — closed=true reB=true sel=nn7swepvqjjc1
 PASS  v2.6.4 撤销按钮「最近操作」菜单：列出可撤销操作与使用说明  — 最近操作|关闭“撤销卡”|点击某项，撤销该操作及其后的全部操作
 PASS  v2.6.4 关闭卡片接入统一撤销栈：提示条带「撤销」，点击一步恢复并转入重做栈  — close=true undo=true node=false label= toast=true txt=已关闭“撤销卡”撤销 btn=true
 PASS  v2.6.4 重做关闭卡片不重复记账，再次撤销可恢复  — redo=true
@@ -123,4 +123,12 @@ PASS  v2.6.4 最小化联动：开启后子卡片随父卡片一并收起为图�
 PASS  v2.6.4 最小化联动：关闭时只作用于当前卡片  — only=true
 PASS  v2.6.4 清空画布接入撤销栈：一次撤销恢复全部卡片与原顺序  — before=4 after=4
 PASS  v2.6.4 工作区绑定清理：切换 / 快照前移除属于该工作区的关闭记录  — had=true left=0
+PASS  v2.7.0 设置默认开启「最大化时托出为独立窗口」  — val=true
+PASS  v2.7.0 目录卡片最大化：托出为独立窗口，不在画布内最大化  — open=true n=1 sid=n9s2vgoemjnhj max=null
+PASS  v2.7.0 独立窗口初始状态：撤销/重做、隐藏文件、主题外观与字号  — {"canUndo":false,"canRedo":false,"undoLabel":"","redoLabel":"","showHidden":false,"fontSize":11,"workspace":{"theme":"system","appearance":"classic","cardPalette":"paper"}}
+PASS  v2.7.0 独立窗口隐藏文件开关：与主窗口共用全局状态并可来回切换  — before=false after=true
+PASS  v2.7.0 独立窗口撤销：经主窗口统一撤销栈恢复关闭的卡片并回传最新状态  — gone=true changed=true back=true
+PASS  v2.7.0 独立窗口关闭/恢复：清除独立窗口状态，回到画布原位（不残留画布最大化）  — sid=null max=null
+PASS  v2.7.0 最大化入口统一：toggleMaximize 对普通目录卡片同样托出为独立窗口  — n=2 sid=n9s2vgoemjnhj
+PASS  v2.7.0 关闭设置开关后：仍使用画布内最大化  — canvas=true max=null
 PASS  清理测试目录
